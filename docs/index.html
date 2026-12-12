@@ -396,15 +396,29 @@ let myQs=[];try{myQs=JSON.parse(store.get('hq-my')||'[]').filter(x=>x&&typeof x.
 let reps=[];try{reps=JSON.parse(store.get('hq-rep')||'[]')}catch(e){reps=[]}
 let POOL=QS;
 const GEN=[...new Set(QS.map(q=>q.g).filter(Boolean))];
+/* 「スポーツ／野球」のように「／」で分けたジャンルは、親ジャンルごとにまとめて表示する */
+function genOpts(){
+  const out=[],done=new Set();
+  for(const g of GEN){
+    const i=g.indexOf('／');
+    if(i<0){out.push([g,g]);continue}
+    const p=g.slice(0,i);if(done.has(p))continue;done.add(p);
+    out.push([p+'／*',p+'（すべて）']);
+    const ORD=['野球','サッカー','相撲','格闘技','陸上・水泳','テニス・ゴルフ','バスケ・バレー'],rk=x=>{const k=ORD.indexOf(x.slice(i+1));return k<0?99:k};
+    GEN.filter(x=>x.startsWith(p+'／')).sort((a,b)=>rk(a)-rk(b)).forEach(x=>out.push([x,'　'+p+'：'+x.slice(i+1)]));
+  }
+  return out;
+}
+const genLabel=g=>g==='all'?'すべて':g==='my'?'ホストの自作問題':g.endsWith('／*')?g.slice(0,-2)+'（すべて）':g.replace('／','：');
 function fillSrc(){
   const sel=$('#src'),v=sel.value||store.get('hq-src')||'all';sel.replaceChildren();
   const add=(val,t)=>{const o=el('option',null,t);o.value=val;sel.append(o)};
-  add('all','すべて');GEN.forEach(g=>add(g,g));add('my','自作問題（'+myQs.length+'問）');
+  add('all','すべて');genOpts().forEach(([v,t])=>add(v,t));add('my','自作問題（'+myQs.length+'問）');
   sel.value=[...sel.options].some(o=>o.value===v)?v:'all';
   const lv=store.get('hq-lv');if(lv)$('#lv').value=lv;
   poolNote();
 }
-function poolFor(v,l){if(v==='my')return myQs;return QS.filter(q=>(v==='all'||q.g===v)&&(!l||q.d===l))}
+function poolFor(v,l){if(v==='my')return myQs;const pre=v.endsWith('／*')?v.slice(0,-1):null;return QS.filter(q=>(v==='all'||q.g===v||(pre&&q.g&&q.g.startsWith(pre)))&&(!l||q.d===l))}
 function getPool(){return poolFor($('#src').value,+$('#lv').value)}
 function poolNote(){const n=getPool().length;$('#pool-n').textContent=n?'出題される問題：'+n+'問':'この組み合わせの問題がありません';store.set('hq-src',$('#src').value);store.set('hq-lv',$('#lv').value)}
 $('#src').onchange=poolNote;$('#lv').onchange=poolNote;
@@ -675,7 +689,7 @@ function rankList(box){
   rs.forEach((p,i)=>{const li=el('li');if(mode==='on'&&p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','r',(i+1)+'位'),el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span',null,'○'+p.sc+' ×'+p.x));box.append(li)});
 }
 const LVN=['すべて','かんたん','ふつう','むずかしい'];
-function cfgText(c){return c.win+'問先取・'+(+c.out?c.out+'回まちがえで失格':'失格なし')+'・ジャンル：'+(c.g==='all'?'すべて':c.g==='my'?'ホストの自作問題':c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
+function cfgText(c){return c.win+'問先取・'+(+c.out?c.out+'回まちがえで失格':'失格なし')+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
   if(isRand||!cfg)return;
@@ -684,7 +698,7 @@ function drawCfg(){
   const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'?s.value:+s.value});l.append(s);g.append(l)};
   sel('何問先取','win',[[3,'3問'],[5,'5問'],[7,'7問'],[10,'10問']]);
   sel('失格になるまちがい','out',[[1,'1回'],[2,'2回'],[3,'3回'],[0,'失格なし']]);
-  sel('ジャンル','g',[['all','すべて'],...GEN.map(x=>[x,x]),['my','自作問題（'+myQs.length+'問）']]);
+  sel('ジャンル','g',[['all','すべて'],...genOpts(),['my','自作問題（'+myQs.length+'問）']]);
   sel('難しさ','lv',[[0,'すべて'],[1,'かんたん'],[2,'ふつう'],[3,'むずかしい']]);
   sel('最大人数','max',[2,3,4,5,6,7,8].map(n=>[n,n+'人']));
   sel('CPUの強さ','cl',[1,2,3,4,5].map(n=>[n,CLV[n].n]));
