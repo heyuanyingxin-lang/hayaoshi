@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">はやおしクイズ</string>
+    <string name="title_activity_main">はやおしクイズ</string>
+    <string name="package_name">jp.hayaoshiquiz.app</string>
+    <string name="custom_url_scheme">jp.hayaoshiquiz.app</string>
+</resources>

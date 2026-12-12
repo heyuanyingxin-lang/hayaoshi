@@ -1,0 +1,6 @@
+{
+  "appId": "jp.hayaoshiquiz.app",
+  "appName": "はやおしクイズ",
+  "webDir": "docs",
+  "android": { "backgroundColor": "#ffffff" }
+}
