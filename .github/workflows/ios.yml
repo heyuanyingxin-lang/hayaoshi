@@ -6,10 +6,8 @@
 #   ASC_KEY_P8          … ダウンロードした AuthKey_XXXX.p8 の中身（全文）
 name: iOS build
 on:
+  # Appleの設定（Secrets）がすむまでは、手動で動かすときだけ実行する
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths: ['docs/**', 'ios/**', '.github/workflows/ios.yml']
 jobs:
   ios:
     runs-on: macos-15
