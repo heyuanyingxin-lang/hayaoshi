@@ -51,6 +51,7 @@ input{width:100%;min-height:48px;font-size:16px;padding:8px 12px;border-radius:1
 .sheet h3{margin:0;font-size:17px;text-align:center}.sheet p{margin:0;font-size:14px;color:var(--sub);line-height:1.6}
 .sheet .btn.red{background:var(--red);box-shadow:0 4px 0 var(--redd)}
 .tap{cursor:pointer}
+.rank{list-style:none;margin:0;padding:0;max-height:52vh;overflow-y:auto;border-radius:12px;background:var(--bg)}.rank li{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid rgba(0,0,0,.06);font-size:15px}.rank .r{width:3em;color:var(--blue);font-weight:800}.rank .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank .pt{font-weight:800}.rank li.mine{background:#fff3c4}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -79,6 +80,8 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <label>なまえ<input id="nm" maxlength="10" autocomplete="nickname" placeholder="ななし"></label>
     <button class="btn" id="go-rand">ランダムマッチ</button>
     <button class="btn" id="go-room">ルームマッチ（部屋をつくる・さがす）</button>
+    <button class="btn w" id="go-rank">ランキング</button>
+    <p class="note" id="h-rate"></p>
     <button class="btn w" id="go-cpu">CPUと対戦</button>
     <label>CPUの強さ<select id="cpulv"><option value="1">よわい</option><option value="2">ふつう</option><option value="3">つよい</option><option value="4">めっちゃつよい</option><option value="5">最強</option></select></label>
     <div class="pair2">
@@ -175,6 +178,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
   <div id="end" class="panel hid">
     <h2 id="e-h">結果</h2>
     <ol id="e-list"></ol>
+    <p class="note" id="e-rate"></p>
     <button class="btn" id="e-again">もう一度</button>
     <button class="btn w" id="e-home">ホームへ</button>
   </div>
@@ -386,6 +390,44 @@ function playerMenu(p){
     ['ブロックする（名前を隠し、ランダムマッチで同じ部屋に入らない）','w',()=>{blockUser(p.id)}],
     ['キャンセル','w',null]]);
 }
+/* レート：ランダムマッチで、人どうし2人以上のときだけ動く */
+const R0=1500,RK=32,CPUR=[1100,1100,1300,1500,1700,1900];
+let myRate=null,gid=0,rateShown='';
+function rateCache(){try{return JSON.parse(store.get('hq-rate')||'null')}catch(e){return null}}
+function rateHome(){const v=myRate||rateCache();$('#h-rate').textContent=v&&v.n?'あなたのレート '+v.r+'（'+v.n+'戦'+v.w+'勝）':'レート 1500からスタート（ランダムマッチで変わります）'}
+async function loadRate(){try{const v=(await db.ref('rate/'+me).once('value')).val();myRate=v?{r:Math.round(+v.r)||R0,n:+v.n||0,w:+v.w||0}:{r:R0,n:0,w:0};store.set('hq-rate',JSON.stringify(myRate));rateHome()}catch(e){myRate=myRate||{r:R0,n:0,w:0}}}
+function rateDelta(){
+  if(!isRand||!myRate||P.filter(p=>!p.cpu).length<2)return null;
+  const rs=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x),mi=rs.findIndex(p=>p.id===me);if(mi<0)return null;
+  const m=rs[mi],Ri=myRate.r;let s=0,c=0;
+  for(const p of rs){if(p.id===me)continue;const Rj=p.cpu?CPUR[+(cfg&&cfg.cl)||1]:(+p.rt||R0);
+    const E=1/(1+Math.pow(10,(Rj-Ri)/400)),W=(m.sc>p.sc||(m.sc===p.sc&&m.x<p.x))?1:(m.sc===p.sc&&m.x===p.x)?.5:0;s+=W-E;c++}
+  const d=Math.max(-RK,Math.min(RK,Math.round(RK*s/c)));
+  return{d,win:mi===0&&!(rs[1]&&rs[1].sc===m.sc&&rs[1].x===m.x)}}
+async function rateWrite(d,win,c,g){
+  const o=myRate,nv={r:o.r+d,n:o.n+1,w:o.w+(win?1:0),nm:myName(),rm:c,g:String(g),t:firebase.database.ServerValue.TIMESTAMP};
+  await db.ref('rate/'+me).set(nv);
+  myRate={r:nv.r,n:nv.n,w:nv.w};store.set('hq-rate',JSON.stringify(myRate));store.set('hq-rated',c+':'+g);rateHome();track('rated')}
+function rateEnd(){
+  const box=$('#e-rate');if(mode!=='on'||!isRand){box.textContent='';return}
+  const key=code+':'+gid;if(rateShown===key)return;rateShown=key;
+  if(!gid||store.get('hq-rated')===key){box.textContent='';return}
+  box.textContent='レートを計算中…';
+  setTimeout(()=>{const r=rateDelta();if(!r){box.textContent='レートは、人どうし2人以上のランダムマッチで動きます';return}
+    const b=myRate.r;rateWrite(r.d,r.win,code,gid).then(()=>{box.textContent='レート '+b+' → '+myRate.r+'（'+(r.d>=0?'+':'')+r.d+'）'}).catch(()=>{box.textContent='レートを記録できませんでした'})},1500)}
+function quitPenalty(){return isRand&&S&&S.phase!=='wait'&&S.phase!=='end'&&gid&&myRate&&P.filter(p=>!p.cpu).length>=2&&store.get('hq-rated')!==code+':'+gid}
+async function showRanking(){
+  $('#h-note').textContent='ランキングを読みこみ中…';
+  try{if(!await fbInit()){$('#h-note').textContent='オンラインはまだ準備中です。';return}await loadRate();
+    const sn=await db.ref('rate').orderByChild('r').limitToLast(50).once('value');const arr=[];sn.forEach(c=>{arr.push(Object.assign({id:c.key},c.val()))});arr.reverse();
+    let mine='まだランダムマッチのレートがありません';
+    if(myRate&&myRate.n){const s2=await db.ref('rate').orderByChild('r').startAt(myRate.r+1).limitToFirst(1000).once('value');const k=s2.numChildren();mine='あなた：'+myRate.r+'（'+(k>=1000?'1000位より下':(k+1)+'位')+'・'+myRate.n+'戦'+myRate.w+'勝）'}
+    $('#h-note').textContent='';
+    const o=sheet('ランキング（上位50人）','ランダムマッチ（人どうし2人以上）の結果で上がり下がりします。'+mine,[['とじる','w',null]]);
+    const ol=el('ol','rank');arr.forEach((v,i)=>{const li=el('li',v.id===me?'mine':null);li.append(el('span','r',(i+1)+'位'),el('span','nm',(BL.has(v.id)?'（ブロック中）':cleanName(String(v.nm||'ななし').slice(0,10)))+(v.id===me?'（自分）':'')),el('span','pt',Math.round(+v.r||R0)+''));ol.append(li)});
+    if(!arr.length)ol.append(el('li',null,'まだだれもいません。一番乗りしよう！'));
+    const box=o.firstChild;box.insertBefore(ol,box.lastChild);
+  }catch(e){$('#h-note').textContent='ランキングを読みこめませんでした。少ししてから試してね。'}}
 /* 利用規約：オンラインの前に1回だけ同意 */
 function needTerms(next){
   if(store.get('hq-terms')==='1')return next();
@@ -534,14 +576,15 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
     if(v.cfg&&pc>=(+v.cfg.max||8)&&!(v.players&&v.players[me])){roomRef=null;mode=null;toast('この部屋は満員です');return false}
     if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,pen:'minus',g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
   }
+  if(rand)await loadRate();
   const pr=roomRef.child('players/'+me);
-  await pr.set({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP});
+  await pr.set(Object.assign({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP},rand&&myRate?{rt:myRate.r}:{}));
   pr.onDisconnect().remove();
   await roomRef.child('host').transaction(h=>h||me);
   await roomRef.child('st').transaction(s=>s||{phase:'wait',n:0,c0:now()});
-  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu})).sort((a,b)=>a.j-b.j);checkHost()});
+  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu,rt:+v.rt||0})).sort((a,b)=>a.j-b.j);checkHost()});
   roomRef.child('host').on('value',s=>{hostId=s.val();checkHost()});
-  roomRef.child('cfg').on('value',s=>{cfg=s.val()});
+  roomRef.child('cfg').on('value',s=>{cfg=s.val()});gid=0;roomRef.child('gid').on('value',s=>{gid=s.val()||0});
   roomRef.child('st').on('value',s=>{const v=s.val();S=v?Object.assign({locked:{},typed:'',last:null,by:null},v):null});
   clearInterval(hostIv);hostIv=setInterval(hostLoop,150);
   stopLobby();show('play');startFrames();return true;
@@ -550,7 +593,7 @@ function checkHost(){if(!roomRef||!Object.keys(plist).length)return;if(!hostId||
 function leaveRoom(){
   clearInterval(hostIv);
   if(roomRef&&!isRand&&cfg&&cfg.lid&&hostId===me&&P.filter(p=>!p.cpu).length<=1)db.ref('lobby/'+cfg.lid).remove();
-  if(roomRef){roomRef.child('players').off();roomRef.child('host').off();roomRef.child('st').off();roomRef.child('cfg').off();if(P.filter(p=>!p.cpu&&p.id!==me).length===0)roomRef.remove();else roomRef.child('players/'+me).remove();if(isRand)db.ref('open').transaction(o=>o&&o.code===code&&o.c>0?Object.assign(o,{c:o.c-1}):o)}
+  if(roomRef){const rr=roomRef,alone=P.filter(p=>!p.cpu&&p.id!==me).length===0,out=()=>{if(alone)rr.remove();else rr.child('players/'+me).remove()};rr.child('players').off();rr.child('host').off();rr.child('st').off();rr.child('cfg').off();rr.child('gid').off();if(quitPenalty())rateWrite(-16,false,code,gid).catch(()=>{}).finally(out);else out();if(isRand)db.ref('open').transaction(o=>o&&o.code===code&&o.c>0?Object.assign(o,{c:o.c-1}):o)}
   roomRef=null;
 }
 function pickQ(used){const av=POOL.map((_,k)=>k).filter(k=>!used.includes(k));const i=av.length?av[Math.random()*av.length|0]:Math.random()*POOL.length|0;return i}
@@ -559,7 +602,7 @@ async function startGame(){
   POOL=isRand?QS:poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
   const t=now(),ups={};
   for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
-  ups.st=qState(1,t,[]);
+  ups.st=qState(1,t,[]);ups.gid=t;
   await roomRef.update(ups);
   if(isRand)db.ref('open').transaction(o=>o&&o.code===code?null:o);
 }
@@ -727,7 +770,7 @@ function draw(){
     const k=JSON.stringify([P.map(p=>p.n),hostId===me,S&&S.startAt,isRand,cfg,BL.size]);
     if(sig.cf!==JSON.stringify([cfg,hostId===me,isRand])){sig.cf=JSON.stringify([cfg,hostId===me,isRand]);drawCfg()}
     if(sig.w!==k){sig.w=k;
-      const l=$('#w-list');l.replaceChildren();P.forEach(p=>{const li=el('li');if(p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span','r',p.id===hostId?'ホスト':(p.cpu?'CPU':'')));l.append(li)});
+      const l=$('#w-list');l.replaceChildren();P.forEach(p=>{const li=el('li');if(p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','nm',(p.id===me?p.n+'（自分）':p.n)+(isRand&&!p.cpu&&p.rt?' '+p.rt:'')),el('span','r',p.id===hostId?'ホスト':(p.cpu?'CPU':'')));l.append(li)});
       $('#w-codebox').classList.toggle('hid',isRand);$('#w-code').textContent=code.slice(1);
       $('#w-h').textContent=isRand?'対戦相手をさがしています':(cfg&&cfg.name?cleanName(cfg.name,'部屋'):'メンバーを待っています');
       $('#w-start').classList.toggle('hid',isRand||hostId!==me);
@@ -747,6 +790,7 @@ function draw(){
   if(ph==='end'){
     if(sig.e!==S.n+':'+P.map(p=>p.sc+'/'+p.x).join()){sig.e=S.n+':'+P.map(p=>p.sc+'/'+p.x).join();rankList($('#e-list'));
       const top=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x)[0];$('#e-h').textContent=top&&top.id===me?'優勝！おめでとう！':'結果';}
+    rateEnd();
     set('qn','t','試合終了');
     $('#e-again').classList.toggle('hid',mode==='on'&&hostId!==me);
     return;
@@ -877,6 +921,7 @@ $('#w-cpu-del').onclick=()=>{
 };
 $('#w-start').onclick=()=>{if(hostId===me&&!$('#w-start').disabled)startGame()};
 function home(){adIn=false;if(mode==='on')leaveRoom();clearInterval(cpu.iv);cancelAnimationFrame(raf);mode=null;S=null;A=null;show('home')}
+$('#go-rank').onclick=showRanking;rateHome();
 $('#quit').onclick=home;$('#e-home').onclick=()=>{home();if(ads.due)adInter()};
 $('#e-again').onclick=()=>{
   if(mode==='cpu'){if(ads.due)return adInter().then(cpuStart);return cpuStart()}
