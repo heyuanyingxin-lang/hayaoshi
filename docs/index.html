@@ -391,6 +391,9 @@ function playerMenu(p){
     ['キャンセル','w',null]]);
 }
 /* レート：ランダムマッチで、人どうし2人以上のときだけ動く */
+const BANDS=[{k:'lo',n:'初級',d:1,max:1400,t:'かんたんな問題・レート1400未満'},{k:'mid',n:'中級',d:2,max:1600,t:'ふつうの問題・レート1400〜1599'},{k:'hi',n:'上級',d:3,max:1e9,t:'むずかしい問題・レート1600以上'}];
+const bandOf=r=>{const i=BANDS.findIndex(b=>r<b.max);return i<0?2:i};
+let roomBand=1;
 const R0=1500,RK=32,CPUR=[1100,1100,1300,1500,1700,1900];
 let myRate=null,gid=0,rateShown='';
 function rateCache(){try{return JSON.parse(store.get('hq-rate')||'null')}catch(e){return null}}
@@ -555,10 +558,14 @@ async function goOnline(rand){
   catch(e){$('#h-note').textContent='サーバーにつながりませんでした。少ししてから試してね。';return}
   let c;
   if(rand){
-    const r=await db.ref('open').transaction(o=>{const t=now();if(o&&o.t>t-90000&&o.c<4){o.c++;return o}return{code:'r'+rndCode(),c:1,t}});
-    c=r.snapshot.val().code;
+    await loadRate();const mb=bandOf(myRate?myRate.r:R0),fresh=o=>o&&o.code&&o.t>now()-90000&&o.c<4;
+    let bi=mb;try{const ov=(await db.ref('open').once('value')).val()||{};
+      if(!fresh(ov[BANDS[mb].k]))for(const j of [mb-1,mb+1])if(j>=0&&j<3&&fresh(ov[BANDS[j].k])){bi=j;break}}catch(e){}
+    const op=db.ref('open/'+BANDS[bi].k);
+    const r=await op.transaction(o=>{const t=now();if(fresh(o)){o.c++;return o}return{code:'r'+rndCode(),c:1,t}});
+    c=r.snapshot.val().code;roomBand=bi;
     if(BL.size){const pl=(await db.ref('rooms/'+c+'/players').once('value')).val()||{};
-      if(Object.keys(pl).some(id=>BL.has(id))){const r2=await db.ref('open').transaction(()=>({code:'r'+rndCode(),c:1,t:now()}));c=r2.snapshot.val().code}}
+      if(Object.keys(pl).some(id=>BL.has(id))){const r2=await db.ref('open/'+BANDS[mb].k).transaction(()=>({code:'r'+rndCode(),c:1,t:now()}));c=r2.snapshot.val().code;roomBand=mb}}
   }else{
     c=$('#cd').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16);
     if(!c){c=rndCode();$('#cd').value=c}
@@ -576,7 +583,7 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
     if(v.cfg&&pc>=(+v.cfg.max||8)&&!(v.players&&v.players[me])){roomRef=null;mode=null;toast('この部屋は満員です');return false}
     if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,pen:'minus',g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
   }
-  if(rand)await loadRate();
+  if(rand){await loadRate();const bv=(await roomRef.child('band').transaction(b=>b==null?roomBand:b)).snapshot.val();roomBand=BANDS[+bv]?+bv:1}
   const pr=roomRef.child('players/'+me);
   await pr.set(Object.assign({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP},rand&&myRate?{rt:myRate.r}:{}));
   pr.onDisconnect().remove();
@@ -593,18 +600,18 @@ function checkHost(){if(!roomRef||!Object.keys(plist).length)return;if(!hostId||
 function leaveRoom(){
   clearInterval(hostIv);
   if(roomRef&&!isRand&&cfg&&cfg.lid&&hostId===me&&P.filter(p=>!p.cpu).length<=1)db.ref('lobby/'+cfg.lid).remove();
-  if(roomRef){const rr=roomRef,alone=P.filter(p=>!p.cpu&&p.id!==me).length===0,out=()=>{if(alone)rr.remove();else rr.child('players/'+me).remove()};rr.child('players').off();rr.child('host').off();rr.child('st').off();rr.child('cfg').off();rr.child('gid').off();if(quitPenalty())rateWrite(-16,false,code,gid).catch(()=>{}).finally(out);else out();if(isRand)db.ref('open').transaction(o=>o&&o.code===code&&o.c>0?Object.assign(o,{c:o.c-1}):o)}
+  if(roomRef){const rr=roomRef,alone=P.filter(p=>!p.cpu&&p.id!==me).length===0,out=()=>{if(alone)rr.remove();else rr.child('players/'+me).remove()};rr.child('players').off();rr.child('host').off();rr.child('st').off();rr.child('cfg').off();rr.child('gid').off();if(quitPenalty())rateWrite(-16,false,code,gid).catch(()=>{}).finally(out);else out();if(isRand)db.ref('open/'+BANDS[roomBand].k).transaction(o=>o&&o.code===code&&o.c>0?Object.assign(o,{c:o.c-1}):o)}
   roomRef=null;
 }
 function pickQ(used){const av=POOL.map((_,k)=>k).filter(k=>!used.includes(k));const i=av.length?av[Math.random()*av.length|0]:Math.random()*POOL.length|0;return i}
 function qState(n,t,used){const i=pickQ(used);return{phase:'read',n,q:(({q,a,r,d})=>({q,a,r,d:+d||2}))(POOL[i]),base:0,t0:t+1200,by:null,typed:'',used:[...used,i]}}
 async function startGame(){
-  POOL=isRand?QS:poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
+  POOL=isRand?poolFor('all',BANDS[roomBand].d):poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
   const t=now(),ups={};
   for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
   ups.st=qState(1,t,[]);ups.gid=t;
   await roomRef.update(ups);
-  if(isRand)db.ref('open').transaction(o=>o&&o.code===code?null:o);
+  if(isRand)db.ref('open/'+BANDS[roomBand].k).transaction(o=>o&&o.code===code?null:o);
 }
 function once(key,fn){if(hw===key)return;hw=key;fn()}
 function scoreOnline(id,ok,n){const b='players/'+id+'/';if(ok)return roomRef.child(b+'sc').transaction(v=>(v||0)+1);const pe=PEN();roomRef.child(b+'x').transaction(v=>(v||0)+1);if(pe==='rest'||pe==='both')roomRef.child(b+'rs').set(n+1);if(pe==='minus'||pe==='both')roomRef.child(b+'sc').transaction(v=>(v||0)-1)}
@@ -748,7 +755,8 @@ const LVN=['すべて','かんたん','ふつう','むずかしい'];
 function cfgText(c){return c.win+'点先取・'+(PENS[c.pen]||PENS.minus)+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
-  if(isRand||!cfg)return;
+  if(isRand){const b=BANDS[roomBand];box.append(el('p','cfgt',b.n+'の部屋（'+b.t+'）'));return}
+  if(!cfg)return;
   if(hostId!==me){box.append(el('p','cfgt',cfgText(cfg)));return}
   const g=el('div','cfg');
   const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'?s.value:+s.value});l.append(s);g.append(l)};
