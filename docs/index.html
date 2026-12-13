@@ -51,7 +51,10 @@ input{width:100%;min-height:48px;font-size:16px;padding:8px 12px;border-radius:1
 .sheet h3{margin:0;font-size:17px;text-align:center}.sheet p{margin:0;font-size:14px;color:var(--sub);line-height:1.6}
 .sheet .btn.red{background:var(--red);box-shadow:0 4px 0 var(--redd)}
 .tap{cursor:pointer}
-.rank{list-style:none;margin:0;padding:0;max-height:52vh;overflow-y:auto;border-radius:12px;background:var(--bg)}.rank li{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid rgba(0,0,0,.06);font-size:15px}.rank .r{width:3em;color:var(--blue);font-weight:800}.rank .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank .pt{font-weight:800}.rank li.mine{background:#fff3c4}
+.btn.gold{background:linear-gradient(#ffcc33,#f5a400);color:#4a2c00;box-shadow:0 4px 0 #c47f00}
+.emsg p{margin:6px 0;text-align:center}.emsg .big{font-weight:800;color:var(--blue);font-size:17px}.emsg .btn{margin-top:6px}
+.recs{max-height:56vh;overflow-y:auto}.recs h4{margin:10px 0 6px}.recs .rank{max-height:none}.rank .r2{font-size:12px;color:var(--sub);max-width:45%;text-align:right}.rank li.no{opacity:.55}
+.rank{list-style:none;margin:0;padding:0;max-height:52vh;overflow-y:auto;border-radius:12px;background:var(--bg)}.rank li{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid rgba(0,0,0,.06);font-size:15px}.rank .r{width:3em;color:var(--blue);font-weight:800}.rank .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rank .pt{font-weight:800}.rank li.mine{background:light-dark(#fff3c4,#4a3a00)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -80,10 +83,12 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <label>なまえ<input id="nm" maxlength="10" autocomplete="nickname" placeholder="ななし"></label>
     <button class="btn" id="go-rand">ランダムマッチ</button>
     <button class="btn" id="go-room">ルームマッチ（部屋をつくる・さがす）</button>
-    <button class="btn w" id="go-rank">ランキング</button>
+    <button class="btn gold" id="go-daily">今日のチャレンジ</button>
+    <div class="row2"><button class="btn w" id="go-rank">ランキング</button><button class="btn w" id="go-rec">記録・実績</button></div>
     <p class="note" id="h-rate"></p>
     <button class="btn w" id="go-cpu">CPUと対戦</button>
     <label>CPUの強さ<select id="cpulv"><option value="1">よわい</option><option value="2">ふつう</option><option value="3">つよい</option><option value="4">めっちゃつよい</option><option value="5">最強</option></select></label>
+    <p class="note" id="h-dan"></p>
     <div class="pair2">
       <label>ジャンル<select id="src"></select></label>
       <label>難しさ<select id="lv"><option value="0">すべて</option><option value="1">かんたん</option><option value="2">ふつう</option><option value="3">むずかしい</option></select></label>
@@ -179,6 +184,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <h2 id="e-h">結果</h2>
     <ol id="e-list"></ol>
     <p class="note" id="e-rate"></p>
+    <div class="emsg" id="e-msg"></div>
     <button class="btn" id="e-again">もう一度</button>
     <button class="btn w" id="e-home">ホームへ</button>
   </div>
@@ -267,11 +273,11 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a
 
 /* ===== ルール ===== */
 let cfg=null;
-const W=()=>mode==='on'&&cfg?(+cfg.win||5):WIN;
+const W=()=>mode==='cpu'&&cpu.daily?99:mode==='on'&&cfg?(+cfg.win||5):WIN;
 const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'minus';
 const PENS={minus:'まちがえたら1点マイナス',none:'お手付きなし',rest:'まちがえたら次の1問お休み',both:'まちがえたら1点マイナス＋次の1問お休み'};
 const resting=p=>!!(p&&S&&p.rs&&p.rs===S.n);
-const MQ=()=>Math.max(MAXQ,W()*3);
+const MQ=()=>mode==='cpu'&&cpu.daily?10:Math.max(MAXQ,W()*3);
 const GUARD=450,SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,MAXQ=15;
 
 /* ===== 問題（a=答え、r=入力する読み） ===== */
@@ -431,6 +437,85 @@ async function showRanking(){
     if(!arr.length)ol.append(el('li',null,'まだだれもいません。一番乗りしよう！'));
     const box=o.firstChild;box.insertBefore(ol,box.lastChild);
   }catch(e){$('#h-note').textContent='ランキングを読みこめませんでした。少ししてから試してね。'}}
+/* ===== CPU段位・今日のチャレンジ・記録と実績 ===== */
+const DANP=[0,1,2,3,5,8];
+const DAN=[['10級',0],['9級',2],['8級',4],['7級',7],['6級',10],['5級',14],['4級',19],['3級',25],['2級',32],['1級',40],['初段',50],['二段',62],['三段',76],['四段',92],['五段',110],['六段',130],['七段',155],['八段',185],['九段',220],['十段',260],['名人',320]];
+function stats(){let v=null;try{v=JSON.parse(store.get('hq-stats')||'null')}catch(e){}return Object.assign({g:{},games:0,wins:0,streak:0,best:0,correct:0,dan:0,unl:1,cw:{},rw:0,dd:0,dlast:'',dfull:0,bad:{}},v||{})}
+function saveStats(s){store.set('hq-stats',JSON.stringify(s))}
+const danOf=pt=>{let i=0;while(i+1<DAN.length&&pt>=DAN[i+1][1])i++;return i};
+function danText(s){const i=danOf(s.dan),nx=DAN[i+1];return 'CPU段位：'+DAN[i][0]+(nx?'（あと'+(nx[1]-s.dan)+'勝ち点で'+nx[0]+'）':'（最高段位！）')}
+function cpuSel(){const s=stats(),sel=$('#cpulv');[...sel.options].forEach(o=>{const l=+o.value,lk=l>s.unl;o.disabled=lk;o.textContent=(lk?'🔒 ':'')+CL(l).n+(lk?'（'+CL(l-1).n+'に勝つと解放）':'')});if(+sel.value>s.unl)sel.value=String(s.unl);$('#h-dan').textContent=danText(s)}
+const TOPG=[...new Set(QS.map(q=>(q.g||'').split('／')[0]).filter(Boolean))];
+const BADGES=[
+ ['win1','初勝利','どこかで1回勝つ',s=>s.wins>=1],
+ ['win10','10勝','合計10回勝つ',s=>s.wins>=10],
+ ['win50','50勝','合計50回勝つ',s=>s.wins>=50],
+ ['st3','3連勝','3回続けて勝つ',s=>s.best>=3],
+ ['st10','10連勝','10回続けて勝つ',s=>s.best>=10],
+ ['c100','正解100問','合計100問正解',s=>s.correct>=100],
+ ['c500','正解500問','合計500問正解',s=>s.correct>=500],
+ ['c1000','正解1000問','合計1000問正解',s=>s.correct>=1000],
+ ['allg','オールラウンダー','すべてのジャンルで1問以上正解',s=>TOPG.every(g=>s.g[g]&&s.g[g].c>0)],
+ ['beat3','つよい撃破','CPU「つよい」に勝つ',s=>(s.cw[3]||0)>0],
+ ['beat5','最強撃破','CPU「最強」に勝つ',s=>(s.cw[5]||0)>0],
+ ['dan1','初段','CPU段位で初段になる',s=>s.dan>=50],
+ ['rand1','オンライン初勝利','ランダムマッチで勝つ',s=>s.rw>=1],
+ ['d1','今日のチャレンジ','今日のチャレンジに参加',s=>s.dd>=1],
+ ['d7','7日チャレンジ','今日のチャレンジに7日参加',s=>s.dd>=7],
+ ['dfull','満点','今日のチャレンジで10点',s=>s.dfull>=1]];
+function checkBadges(s){const got=[];for(const [k,n,,f] of BADGES)if(!s.bad[k]&&f(s)){s.bad[k]=Date.now();got.push(n)}got.forEach((n,i)=>setTimeout(()=>toast('🏅 実績：'+n),400+i*1900));return got}
+function statAns(ok){if(!S||!S.q)return;const s=stats(),g=(S.q.g||'その他').split('／')[0],e=s.g[g]||(s.g[g]={a:0,c:0});e.a++;if(ok){e.c++;s.correct++}checkBadges(s);saveStats(s)}
+let endKey='';
+function matchEnd(){
+  const key=mode==='cpu'?'c'+cpu.id:'o'+code+':'+gid;if(endKey===key)return;endKey=key;
+  const msg=$('#e-msg');msg.replaceChildren();
+  const rs=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x),mi=rs.findIndex(p=>p.id===me);
+  const win=P.length>1&&mi===0&&!(rs[1]&&rs[1].sc===rs[0].sc&&rs[1].x===rs[0].x);
+  const s=stats();
+  if(mode==='cpu'&&cpu.daily)dailyEnd(s,msg);
+  else{s.games++;if(win){s.wins++;s.streak++;s.best=Math.max(s.best,s.streak)}else s.streak=0;
+    if(mode==='cpu'){
+      if(win){const lv=cpu.lv,b=danOf(s.dan);s.cw[lv]=(s.cw[lv]||0)+1;s.dan+=DANP[lv];const ln=['勝ち点 +'+DANP[lv]];
+        if(danOf(s.dan)>b)ln.push(DAN[danOf(s.dan)][0]+'に昇段！');
+        if(lv===s.unl&&lv<5){s.unl=lv+1;ln.push('CPU「'+CL(lv+1).n+'」が解放されました！')}
+        msg.append(el('p','big',ln.join('　')))}
+      else msg.append(el('p',null,'CPUに勝つと勝ち点がもらえます（強いCPUほど多い）'));
+      msg.append(el('p',null,danText(s)))}
+    if(mode==='on'&&isRand&&win)s.rw++}
+  checkBadges(s);saveStats(s);cpuSel()}
+/* 今日のチャレンジ：毎日みんな同じ10問・CPUはふつう3人 */
+const dayKey=()=>{const d=new Date(Date.now()+9*3600e3);return ''+d.getUTCFullYear()+String(d.getUTCMonth()+1).padStart(2,'0')+String(d.getUTCDate()).padStart(2,'0')};
+function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function dailyQs(day){const r=mulberry(+day*7919),idx=new Set();while(idx.size<10&&idx.size<QS.length)idx.add(r()*QS.length|0);return{qs:[...idx].map(i=>QS[i]),rng:mulberry(+day*104729)}}
+function dailyDone(){try{const d=JSON.parse(store.get('hq-daily')||'null');return d&&d.day===dayKey()?d:null}catch(e){return null}}
+function dailyBtn(){const d=dailyDone();$('#go-daily').textContent=d?'今日のチャレンジ（済み：'+d.s+'点）':'今日のチャレンジ（1日1回・10問）'}
+function dailyStart(){const day=dayKey(),o=dailyQs(day);cpuStart({daily:day,qs:o.qs,rng:o.rng})}
+function dailyEnd(s,msg){
+  const m=P.find(p=>p.id===me),day=cpu.daily,first=!(dailyDone());
+  msg.append(el('p','big','今日のチャレンジ：'+m.sc+'点（正解'+(m.sc+m.x)+'・まちがい'+m.x+'）'));
+  if(first){store.set('hq-daily',JSON.stringify({day,s:m.sc,ms:Math.round(cpu.dms)}));if(s.dlast!==day){s.dd++;s.dlast=day}if(m.sc>=10)s.dfull++;
+    const st=el('p',null,'ランキングに記録中…');msg.append(st);
+    dailySubmit(day,m.sc,cpu.dms).then(ok=>{st.textContent=ok?'ランキングに記録しました':'ランキングに記録できませんでした（記録は1日1回だけです）'})}
+  else msg.append(el('p',null,'2回目からはランキングに記録されません'));
+  const b=el('button','btn w','今日のランキングを見る');b.onclick=()=>showDaily();msg.append(b);dailyBtn()}
+async function dailySubmit(day,sc,ms){try{if(!await fbInit())return false;await db.ref('daily/'+day+'/'+firebase.auth().currentUser.uid).set({s:sc,ms:Math.round(ms),nm:myName(),t:firebase.database.ServerValue.TIMESTAMP});return true}catch(e){return false}}
+async function showDaily(again){
+  try{if(!await fbInit()){toast('オンラインにつながりません');return}
+    const uid=firebase.auth().currentUser.uid,day=dayKey();
+    const sn=await db.ref('daily/'+day).orderByChild('s').limitToLast(300).once('value'),arr=[];sn.forEach(c=>{arr.push(Object.assign({id:c.key},c.val()))});
+    arr.sort((a,b)=>b.s-a.s||a.ms-b.ms);const mi=arr.findIndex(v=>v.id===uid);
+    const o=sheet('今日のランキング（'+(+day.slice(4,6))+'月'+(+day.slice(6))+'日）','点数が同じなら、早く押して正解した人が上。'+(mi>=0?'あなた：'+(mi+1)+'位（'+arr[mi].s+'点）':''),again?[['もう一度あそぶ（記録なし）','w',dailyStart],['とじる','w',null]]:[['とじる','w',null]]);
+    const ol=el('ol','rank');arr.slice(0,50).forEach((v,i)=>{const li=el('li',v.id===uid?'mine':null);li.append(el('span','r',(i+1)+'位'),el('span','nm',(BL.has(v.id)?'（ブロック中）':cleanName(String(v.nm||'ななし').slice(0,10)))+(v.id===uid?'（自分）':'')),el('span','pt',v.s+'点'));ol.append(li)});
+    if(!arr.length)ol.append(el('li',null,'まだだれもいません。一番乗りしよう！'));
+    const box=o.firstChild;box.insertBefore(ol,box.querySelector('button'))
+  }catch(e){toast('ランキングを読みこめませんでした')}}
+function showRecords(){
+  const s=stats(),o=sheet('記録・実績',danText(s)+'　試合'+s.games+'・勝ち'+s.wins+'・最高連勝'+s.best+'・今の連勝'+s.streak+'・正解'+s.correct+'問',[['とじる','w',null]]);
+  const wrap=el('div','recs');wrap.append(el('h4',null,'ジャンル別の正解率'));const gl=el('ol','rank');
+  TOPG.forEach(g=>{const e=s.g[g]||{a:0,c:0},li=el('li');li.append(el('span','nm',g),el('span','r2',e.c+'/'+e.a),el('span','pt',e.a?Math.round(e.c/e.a*100)+'%':'—'));gl.append(li)});wrap.append(gl);
+  wrap.append(el('h4',null,'実績（'+BADGES.filter(b=>s.bad[b[0]]).length+'/'+BADGES.length+'）'));const bl=el('ol','rank');
+  BADGES.forEach(([k,n,d])=>{const ok=!!s.bad[k],li=el('li',ok?'got':'no');li.append(el('span','r',ok?'🏅':'🔒'),el('span','nm',n),el('span','r2',d));bl.append(li)});wrap.append(bl);
+  const box=o.firstChild;box.insertBefore(wrap,box.lastChild)}
 /* 利用規約：オンラインの前に1回だけ同意 */
 function needTerms(next){
   if(store.get('hq-terms')==='1')return next();
@@ -483,16 +568,17 @@ function show(id){for(const s of ['home','play','make','rooms'])$('#'+s).classLi
 
 /* ===== CPU対戦 ===== */
 const cpu={deck:[],iv:null};
-function cpuStart(){track('match_cpu',{lv:+($('#cpulv')&&$('#cpulv').value)||1});
+function cpuStart(opt){opt=opt&&opt.daily?opt:null;track(opt?'match_daily':'match_cpu',{lv:+($('#cpulv')&&$('#cpulv').value)||1});
   audio();store.set('hq-name',$('#nm').value.trim());
   mode='cpu';me='me';offset=0;
   P=[{id:'me',n:myName(),sc:0,x:0},
      {id:'b1',n:'CPU ひかり',sc:0,x:0,sk:.36},
      {id:'b2',n:'CPU こだま',sc:0,x:0,sk:.36},
      {id:'b3',n:'CPU つばさ',sc:0,x:0,sk:.36}];
-  POOL=getPool();if(!POOL.length){$('#h-note').textContent='出題できる問題がありません。ジャンルや難しさを変えてね。';return}
-  cpu.lv=+$('#cpulv').value||1;store.set('hq-cpulv',String(cpu.lv));
-  cpu.deck=shuffle(POOL.map((_,i)=>i));
+  cpu.daily=opt?opt.daily:null;cpu.rng=opt?opt.rng:null;cpu.id=Date.now();cpu.dms=0;$('#e-msg').replaceChildren();
+  POOL=opt?opt.qs:getPool();if(!POOL.length){$('#h-note').textContent='出題できる問題がありません。ジャンルや難しさを変えてね。';return}
+  if(opt)cpu.lv=2;else{cpu.lv=Math.min(+$('#cpulv').value||1,stats().unl);store.set('hq-cpulv',String(cpu.lv))}
+  cpu.deck=opt?POOL.map((_,i)=>i).reverse():shuffle(POOL.map((_,i)=>i));
   S={phase:'read',n:0};
   cpuNext();
   clearInterval(cpu.iv);cpu.iv=setInterval(cpuTick,50);
@@ -500,17 +586,18 @@ function cpuStart(){track('match_cpu',{lv:+($('#cpulv')&&$('#cpulv').value)||1})
 }
 function cpuNext(){
   const q=POOL[cpu.deck.pop()],len=[...q.q].length;
-  S={phase:'read',n:S.n+1,q,base:0,t0:now()+1000,locked:{},last:null,by:null,typed:''};
+  S={phase:'read',n:S.n+1,q,base:0,t0:now()+1000,locked:{},last:null,by:null,typed:''};S.qs=S.t0;
   for(const b of P){if(b.id==='me')continue;
-    const go=Math.random()<CL(cpu.lv).p;
-    b.ok=Math.random()<ACC(q,cpu.lv);
+    const go=RND()<CL(cpu.lv).p;
+    b.ok=RND()<ACC(q,cpu.lv);
     b.at=go?BAT(len,cpu.lv):Infinity;
-    b.wpos=Math.random()*q.r.length|0;
+    b.wpos=RND()*q.r.length|0;
   }
 }
 function buzzLocal(id,t){S.phase='ans';S.by=id;S.pbase=S.base+(t-S.t0)/SP;S.ansT0=t;S.typed=''}
 function resolveLocal(id,ok,t){
   const p=P.find(x=>x.id===id);if(!p||S.phase!=='ans'||S.by!==id)return;
+  if(id===me){statAns(ok);if(ok&&cpu.daily)cpu.dms+=S.ansT0-S.qs}
   if(ok){p.sc++;S.phase='res';S.last={id,ok:true,at:t}}
   else{p.x++;const pe=PEN();if(pe==='rest'||pe==='both')p.rs=S.n+1;if(pe==='minus'||pe==='both')p.sc--;S.locked[id]=true;S.last={id,ok:false,at:t};S.phase='read';S.base=S.pbase;S.t0=t;S.by=null;S.typed=''}
 }
@@ -543,10 +630,10 @@ if(window.FB_CONFIG&&window.FB_CONFIG.measurementId&&/^https?:/.test(location.pr
   fbBase().then(()=>loadScript(FBB+'firebase-analytics-compat.js')).then(()=>{an=firebase.analytics()}).catch(()=>{});
 }
 async function fbInit(){
-  if(fb)return true;if(!window.FB_CONFIG)return false;
+  if(fb){if(mode!=='cpu')me=firebase.auth().currentUser.uid;return true}if(!window.FB_CONFIG)return false;
   await fbBase();await loadScript(FBB+'firebase-auth-compat.js');await loadScript(FBB+'firebase-database-compat.js');
   await firebase.auth().signInAnonymously();
-  me=firebase.auth().currentUser.uid;db=firebase.database();
+  if(mode!=='cpu')me=firebase.auth().currentUser.uid;db=firebase.database();
   db.ref('.info/serverTimeOffset').on('value',s=>{offset=s.val()||0});
   fb=true;return true;
 }
@@ -624,7 +711,8 @@ const CLV=[null,
  {n:'最強',frac:[.3,.5],p:.9,acc:[.99,.97,.92]}];
 const CL=l=>CLV[+l]||CLV[1];
 const ACC=(q,l)=>{const d=+(q&&q.d)||2,a=CL(l).acc;return d===1?a[0]:d===3?a[2]:a[1]};
-const BAT=(len,l)=>{const c=CL(l);if(c.after)return len+(c.after[0]+Math.random()*c.after[1])/SP;return len*(c.frac[0]+Math.random()*(c.frac[1]-c.frac[0]))};
+const RND=()=>mode==='cpu'&&cpu.rng?cpu.rng():Math.random();
+const BAT=(len,l)=>{const c=CL(l);if(c.after)return len+(c.after[0]+RND()*c.after[1])/SP;return len*(c.frac[0]+RND()*(c.frac[1]-c.frac[0]))};
 const BOTN=['CPU ひかり','CPU こだま','CPU つばさ','CPU のぞみ','CPU みずほ','CPU さくら','CPU はやて'];
 let botPlan={n:-1,t0:0,b:{}};
 function botTick(t){
@@ -688,7 +776,7 @@ function onlineBuzz(){
   roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||(s.locked&&s.locked[me]))return;s.phase='ans';s.by=me;s.pbase=s.base+(t-s.t0)/SP;s.ansT0=t;s.typed='';return s});
 }
 function onlineAnswer(ok){
-  const t=now(),n=S.n;
+  const t=now(),n=S.n;statAns(ok);
   roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==me)return;if(ok){s.phase='res';s.last={id:me,ok:true,at:t}}else wrongApply(s,me,t);return s})
   .then(r=>{if(r.committed)scoreOnline(me,ok,n)});
 }
@@ -798,7 +886,7 @@ function draw(){
   if(ph==='end'){
     if(sig.e!==S.n+':'+P.map(p=>p.sc+'/'+p.x).join()){sig.e=S.n+':'+P.map(p=>p.sc+'/'+p.x).join();rankList($('#e-list'));
       const top=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x)[0];$('#e-h').textContent=top&&top.id===me?'優勝！おめでとう！':'結果';}
-    rateEnd();
+    rateEnd();matchEnd();
     set('qn','t','試合終了');
     $('#e-again').classList.toggle('hid',mode==='on'&&hostId!==me);
     return;
@@ -878,6 +966,7 @@ $('#rep').onclick=()=>{if(!S||!S.q)return;const x={q:S.q.q,a:S.q.a,r:S.q.r,at:Da
   toast('報告しました。ありがとう！')};
 fillSrc();
 {const v=store.get('hq-cpulv');if(v)$('#cpulv').value=v}
+cpuSel();dailyBtn();
 $('#go-rand').onclick=()=>needTerms(()=>goOnline(true));
 async function ensureFb(){
   audio();store.set('hq-name',$('#nm').value.trim());
@@ -928,11 +1017,12 @@ $('#w-cpu-del').onclick=()=>{
   if((!isRand&&hostId!==me)||!roomRef)return;const b=P.filter(p=>p.cpu).pop();if(b)roomRef.child('players/'+b.id).remove();
 };
 $('#w-start').onclick=()=>{if(hostId===me&&!$('#w-start').disabled)startGame()};
-function home(){adIn=false;if(mode==='on')leaveRoom();clearInterval(cpu.iv);cancelAnimationFrame(raf);mode=null;S=null;A=null;show('home')}
+function home(){adIn=false;if(mode==='on')leaveRoom();clearInterval(cpu.iv);cpu.rng=null;cpu.daily=null;cpuSel();dailyBtn();cancelAnimationFrame(raf);mode=null;S=null;A=null;show('home')}
 $('#go-rank').onclick=showRanking;rateHome();
+$('#go-rec').onclick=showRecords;$('#go-daily').onclick=()=>{if(dailyDone())showDaily(true);else dailyStart()};
 $('#quit').onclick=home;$('#e-home').onclick=()=>{home();if(ads.due)adInter()};
 $('#e-again').onclick=()=>{
-  if(mode==='cpu'){if(ads.due)return adInter().then(cpuStart);return cpuStart()}
+  if(mode==='cpu'){const f=cpu.daily?dailyStart:()=>cpuStart();if(ads.due)return adInter().then(f);return f()}
   if(hostId!==me)return;
   const ups={st:{phase:'wait',n:0}};for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
   hw='';roomRef.update(ups);
