@@ -90,7 +90,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <p class="note" id="h-note"></p>
     <p class="note">「AI王クイズ（JAQKET）」の問題は、「<a href="https://sites.google.com/view/project-aio/dataset">JAQKET: クイズを題材にした日本語QAデータセット</a>」（鈴木正敏・鈴木潤・松田耕史・西田京介・井之上直也／AI王 公式配布データセット）のうち、株式会社キュービック・クイズ法人カプリティオが作成した問題を、読みの追加など改変して使っています。<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja">CC BY-SA 4.0</a>（改変した問題ファイル jaqket.js も同じライセンスで公開）</p>
     <p class="note"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a></p>
-    <p class="note">5点先取で勝ち（正解で1点）。まちがえたら次の1問はお休み。問題は<span id="qcount"></span>問。答えは1文字ずつ、4つの中から選びます。</p>
+    <p class="note">5点先取で勝ち（正解で＋1点、まちがえたら−1点）。問題は<span id="qcount"></span>問。答えは1文字ずつ、4つの中から選びます。</p>
   </div>
 </section>
 
@@ -264,8 +264,8 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a
 /* ===== ルール ===== */
 let cfg=null;
 const W=()=>mode==='on'&&cfg?(+cfg.win||5):WIN;
-const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'rest';
-const PENS={rest:'まちがえたら次の1問お休み',minus:'まちがえたら1点マイナス',both:'まちがえたら1点マイナス＋次の1問お休み',none:'まちがえても何もなし'};
+const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'minus';
+const PENS={minus:'まちがえたら1点マイナス',none:'お手付きなし',rest:'まちがえたら次の1問お休み',both:'まちがえたら1点マイナス＋次の1問お休み'};
 const resting=p=>!!(p&&S&&p.rs&&p.rs===S.n);
 const MQ=()=>Math.max(MAXQ,W()*3);
 const GUARD=450,SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,MAXQ=15;
@@ -532,7 +532,7 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
     const v=(await roomRef.once('value')).val()||{};
     const pc=v.players?Object.keys(v.players).length:0;
     if(v.cfg&&pc>=(+v.cfg.max||8)&&!(v.players&&v.players[me])){roomRef=null;mode=null;toast('この部屋は満員です');return false}
-    if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,pen:'rest',g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
+    if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,pen:'minus',g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
   }
   const pr=roomRef.child('players/'+me);
   await pr.set({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP});
@@ -692,17 +692,17 @@ function drawPlayers(){
     const c=el('div','pc'+(p.id===me?' me':'')+(S&&S.by===p.id?' on':'')+(resting(p)?' out':'')+(mode==='on'&&p.id!==me&&!p.cpu?' tap':''));
     c.onclick=()=>playerMenu(p);
     c.append(el('div','n',p.n));
-    const s=el('div','s');const o=el('b',null,'○'+p.sc),x=el('i',null,'×'+p.x);s.append(o,x);c.append(s);
+    const s=el('div','s');const o=el('b',null,p.sc+'点'),x=el('i',null,'×'+p.x);s.append(o,x);c.append(s);
     box.append(c);
   }
 }
 function rankList(box){
   box.replaceChildren();
   const rs=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x);
-  rs.forEach((p,i)=>{const li=el('li');if(mode==='on'&&p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','r',(i+1)+'位'),el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span',null,'○'+p.sc+' ×'+p.x));box.append(li)});
+  rs.forEach((p,i)=>{const li=el('li');if(mode==='on'&&p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','r',(i+1)+'位'),el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span',null,p.sc+'点 ×'+p.x));box.append(li)});
 }
 const LVN=['すべて','かんたん','ふつう','むずかしい'];
-function cfgText(c){return c.win+'点先取・'+(PENS[c.pen]||PENS.rest)+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
+function cfgText(c){return c.win+'点先取・'+(PENS[c.pen]||PENS.minus)+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
   if(isRand||!cfg)return;
@@ -710,7 +710,7 @@ function drawCfg(){
   const g=el('div','cfg');
   const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'?s.value:+s.value});l.append(s);g.append(l)};
   sel('何点先取','win',[[3,'3点'],[5,'5点'],[7,'7点'],[10,'10点']]);
-  sel('まちがえたとき','pen',Object.entries(PENS).map(([k,v])=>[k,v.replace('まちがえたら','').replace('まちがえても','')]));
+  sel('まちがえたとき','pen',Object.entries(PENS).map(([k,v])=>[k,v.replace('まちがえたら','')]));
   sel('ジャンル','g',[['all','すべて'],...genOpts(),['my','自作問題（'+myQs.length+'問）']]);
   sel('難しさ','lv',[[0,'すべて'],[1,'かんたん'],[2,'ふつう'],[3,'むずかしい']]);
   sel('最大人数','max',[2,3,4,5,6,7,8].map(n=>[n,n+'人']));
@@ -861,7 +861,7 @@ $('#rm-back').onclick=()=>{stopLobby();show('home')};
 $('#rm-make').onclick=async()=>{
   const lock=$('#rm-lock').checked,c=rndCode();
   const name=cleanName(($('#rm-name').value.trim()||myName()+'の部屋').slice(0,16),myName()+'の部屋');
-  await joinRoom('f'+c,false,{name,win:5,pen:'rest',g:'all',lv:0,max:8,cl:1,lock,lid:'l'+rndCode()+rndCode()});
+  await joinRoom('f'+c,false,{name,win:5,pen:'minus',g:'all',lv:0,max:8,cl:1,lock,lid:'l'+rndCode()+rndCode()});
 };
 $('#rm-code').onclick=async()=>{
   const c=$('#cd').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16);
