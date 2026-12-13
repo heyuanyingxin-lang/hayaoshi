@@ -90,7 +90,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <p class="note" id="h-note"></p>
     <p class="note">「AI王クイズ（JAQKET）」の問題は、「<a href="https://sites.google.com/view/project-aio/dataset">JAQKET: クイズを題材にした日本語QAデータセット</a>」（鈴木正敏・鈴木潤・松田耕史・西田京介・井之上直也／AI王 公式配布データセット）のうち、株式会社キュービック・クイズ法人カプリティオが作成した問題を、読みの追加など改変して使っています。<a href="https://creativecommons.org/licenses/by-sa/4.0/deed.ja">CC BY-SA 4.0</a>（改変した問題ファイル jaqket.js も同じライセンスで公開）</p>
     <p class="note"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a></p>
-    <p class="note">5問正解で勝ち・3回まちがえると失格。問題は<span id="qcount"></span>問。答えは1文字ずつ、4つの中から選びます。</p>
+    <p class="note">5点先取で勝ち（正解で1点）。まちがえたら次の1問はお休み。問題は<span id="qcount"></span>問。答えは1文字ずつ、4つの中から選びます。</p>
   </div>
 </section>
 
@@ -122,10 +122,19 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
 .slots span.f{border-color:var(--blue)}
 .tbar{height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .tbar i{display:block;height:100%;background:var(--red);width:100%}
+.choice button.wt{opacity:.45;pointer-events:none}
+#play.gm{height:100vh;height:100dvh;min-height:0;box-sizing:border-box}
+#play.gm #game{min-height:0}
+#game .qbox{flex:0 1 auto;min-height:min(200px,26vh);overflow-y:auto}
+#game.am #st{display:none}
+#game.am .qbox{min-height:0;max-height:80px;overflow-y:auto;font-size:17px;padding:10px 14px}
+#game.am .choice{grid-template-columns:repeat(4,minmax(0,1fr))}
+#game.am .choice button{min-height:64px;font-size:30px}
+#game.am .slots span{height:40px}
 .choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .choice button{min-height:68px;font-size:32px;font-weight:800;border-radius:14px;border:0;background:var(--blue);color:#fff;box-shadow:0 4px 0 var(--blued);cursor:pointer;touch-action:manipulation}
 .choice button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--blued)}
-.bz{margin:auto auto 0;width:min(56vw,220px);aspect-ratio:1;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#ff6b80,var(--red) 60%);box-shadow:0 12px 0 var(--redd),0 18px 26px rgba(0,0,0,.25);color:#fff;font-size:36px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.bz{margin:auto auto 0;width:min(56vw,220px,30vh);aspect-ratio:1;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#ff6b80,var(--red) 60%);box-shadow:0 12px 0 var(--redd),0 18px 26px rgba(0,0,0,.25);color:#fff;font-size:36px;font-weight:800;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .bz:active:not(:disabled){transform:translateY(10px);box-shadow:0 2px 0 var(--redd)}
 .bz:disabled{filter:grayscale(.9);opacity:.5;cursor:not-allowed}
 .panel{background:var(--card);border-radius:16px;padding:16px;display:grid;gap:10px;text-align:center}
@@ -255,9 +264,11 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a
 /* ===== ルール ===== */
 let cfg=null;
 const W=()=>mode==='on'&&cfg?(+cfg.win||5):WIN;
-const O=()=>mode==='on'&&cfg?(+cfg.out||99):OUT;
+const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'rest';
+const PENS={rest:'まちがえたら次の1問お休み',minus:'まちがえたら1点マイナス',both:'まちがえたら1点マイナス＋次の1問お休み',none:'まちがえても何もなし'};
+const resting=p=>!!(p&&S&&p.rs&&p.rs===S.n);
 const MQ=()=>Math.max(MAXQ,W()*3);
-const SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,OUT=3,MAXQ=15;
+const GUARD=450,SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,MAXQ=15;
 
 /* ===== 問題（a=答え、r=入力する読み） ===== */
 const QS0=[
@@ -456,14 +467,14 @@ function buzzLocal(id,t){S.phase='ans';S.by=id;S.pbase=S.base+(t-S.t0)/SP;S.ansT
 function resolveLocal(id,ok,t){
   const p=P.find(x=>x.id===id);if(!p||S.phase!=='ans'||S.by!==id)return;
   if(ok){p.sc++;S.phase='res';S.last={id,ok:true,at:t}}
-  else{p.x++;S.locked[id]=true;S.last={id,ok:false,at:t};S.phase='read';S.base=S.pbase;S.t0=t;S.by=null;S.typed=''}
+  else{p.x++;const pe=PEN();if(pe==='rest'||pe==='both')p.rs=S.n+1;if(pe==='minus'||pe==='both')p.sc--;S.locked[id]=true;S.last={id,ok:false,at:t};S.phase='read';S.base=S.pbase;S.t0=t;S.by=null;S.typed=''}
 }
 function cpuTick(){
   if(mode!=='cpu'||!S)return;const t=now();
   if(S.phase==='read'){
-    const e=S.base+(t-S.t0)/SP,len=qchars().length,act=P.filter(p=>p.x<O());
-    if(act.every(p=>S.locked[p.id])){S.phase='res';S.last={id:null,ok:null,at:t};return}
-    for(const b of P){if(b.id==='me'||b.x>=O()||S.locked[b.id])continue;if(e>=b.at){buzzLocal(b.id,t);return}}
+    const e=S.base+(t-S.t0)/SP,len=qchars().length,act=P.filter(p=>!resting(p));
+    if(act.length&&act.every(p=>S.locked[p.id])){S.phase='res';S.last={id:null,ok:null,at:t};return}
+    for(const b of P){if(b.id==='me'||resting(b)||S.locked[b.id])continue;if(e>=b.at){buzzLocal(b.id,t);return}}
     if(e>=len+CPU_AFTER/SP){S.phase='res';S.last={id:null,ok:null,at:t}}
   }else if(S.phase==='ans'&&S.by!=='me'){
     const b=P.find(p=>p.id===S.by),r=rchars(),k=Math.floor((t-S.ansT0-800)/420);
@@ -471,7 +482,7 @@ function cpuTick(){
     if(b.ok){S.typed=r.slice(0,Math.min(k,r.length)).join('');if(k>r.length)resolveLocal(b.id,true,t)}
     else{S.typed=r.slice(0,Math.min(k,b.wpos)).join('');if(k>b.wpos)resolveLocal(b.id,false,t)}
   }else if(S.phase==='res'&&t-S.last.at>3200){
-    if(P.some(p=>p.sc>=W())||S.n>=MQ()||!cpu.deck.length||!P.some(p=>p.x<O()))S.phase='end';
+    if(P.some(p=>p.sc>=W())||S.n>=MQ()||!cpu.deck.length)S.phase='end';
     else cpuNext();
   }
 }
@@ -521,14 +532,14 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
     const v=(await roomRef.once('value')).val()||{};
     const pc=v.players?Object.keys(v.players).length:0;
     if(v.cfg&&pc>=(+v.cfg.max||8)&&!(v.players&&v.players[me])){roomRef=null;mode=null;toast('この部屋は満員です');return false}
-    if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,out:3,g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
+    if(!v.cfg)await roomRef.child('cfg').set(newCfg||{name:'あいことば部屋',win:5,pen:'rest',g:'all',lv:0,max:8,cl:1,lock:true,lid:'l'+rndCode()+rndCode()});
   }
   const pr=roomRef.child('players/'+me);
   await pr.set({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP});
   pr.onDisconnect().remove();
   await roomRef.child('host').transaction(h=>h||me);
   await roomRef.child('st').transaction(s=>s||{phase:'wait',n:0,c0:now()});
-  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,j:+v.j||0,cpu:!!v.cpu})).sort((a,b)=>a.j-b.j);checkHost()});
+  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu})).sort((a,b)=>a.j-b.j);checkHost()});
   roomRef.child('host').on('value',s=>{hostId=s.val();checkHost()});
   roomRef.child('cfg').on('value',s=>{cfg=s.val()});
   roomRef.child('st').on('value',s=>{const v=s.val();S=v?Object.assign({locked:{},typed:'',last:null,by:null},v):null});
@@ -547,12 +558,13 @@ function qState(n,t,used){const i=pickQ(used);return{phase:'read',n,q:(({q,a,r,d
 async function startGame(){
   POOL=isRand?QS:poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
   const t=now(),ups={};
-  for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0}
+  for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
   ups.st=qState(1,t,[]);
   await roomRef.update(ups);
   if(isRand)db.ref('open').transaction(o=>o&&o.code===code?null:o);
 }
 function once(key,fn){if(hw===key)return;hw=key;fn()}
+function scoreOnline(id,ok,n){const b='players/'+id+'/';if(ok)return roomRef.child(b+'sc').transaction(v=>(v||0)+1);const pe=PEN();roomRef.child(b+'x').transaction(v=>(v||0)+1);if(pe==='rest'||pe==='both')roomRef.child(b+'rs').set(n+1);if(pe==='minus'||pe==='both')roomRef.child(b+'sc').transaction(v=>(v||0)-1)}
 function wrongApply(s,id,t){s.locked=s.locked||{};s.locked[id]=true;s.last={id,ok:false,at:t};s.phase='read';s.base=s.pbase;s.t0=t;s.by=null;s.typed=''}
 const CLV=[null,
  {n:'よわい',after:[4000,800],p:.45,acc:[.8,.7,.55]},
@@ -566,7 +578,7 @@ const BAT=(len,l)=>{const c=CL(l);if(c.after)return len+(c.after[0]+Math.random(
 const BOTN=['CPU ひかり','CPU こだま','CPU つばさ','CPU のぞみ','CPU みずほ','CPU さくら','CPU はやて'];
 let botPlan={n:-1,t0:0,b:{}};
 function botTick(t){
-  const bots=P.filter(p=>p.cpu&&p.x<O());if(!bots.length)return;
+  const bots=P.filter(p=>p.cpu&&!resting(p));if(!bots.length)return;
   if(S.phase==='read'&&(botPlan.n!==S.n)){
     const len=[...S.q.q].length;botPlan={n:S.n,b:{}};
     const lv=isRand?1:(+(cfg&&cfg.cl)||1);
@@ -582,9 +594,9 @@ function botTick(t){
     const pl=botPlan.b[b.id]||{ok:false,w:0},r=[...S.q.r],k=Math.floor((t-S.ansT0-800)/420);if(k<0)return;
     const lim=pl.ok?r.length:pl.w,typed=r.slice(0,Math.min(k,lim)).join('');
     if(typed!==(S.typed||''))once('bt'+S.n+':'+S.ansT0+':'+typed.length,()=>roomRef.child('st/typed').set(typed));
-    if(k>lim){const id=b.id,ok=pl.ok,at=S.ansT0;
+    if(k>lim){const id=b.id,ok=pl.ok,at=S.ansT0,n=S.n;
       once('br'+S.n+':'+at,()=>roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==id||s.ansT0!==at)return;if(ok){s.phase='res';s.last={id,ok:true,at:t}}else wrongApply(s,id,t);return s})
-        .then(r=>{if(r.committed)roomRef.child('players/'+id+'/'+(ok?'sc':'x')).transaction(v=>(v||0)+1)}));}
+        .then(r=>{if(r.committed)scoreOnline(id,ok,n)}));}
   }
 }
 let lobbyT=0,lobbyOD='';
@@ -598,7 +610,7 @@ function lobbyTick(){
 function hostLoop(){
   if(roomRef&&hostId===me)lobbyTick();
   if(!roomRef||hostId!==me||!S)return;
-  const t=now(),act=P.filter(p=>p.x<O());
+  const t=now(),act=P.filter(p=>!resting(p));
   if(S.phase==='wait'){
     if(isRand){
       const hn=P.filter(p=>!p.cpu).length;
@@ -612,11 +624,11 @@ function hostLoop(){
     const e=S.base+(t-S.t0)/SP,len=[...S.q.q].length;
     if(e>=len+AFTER/SP||(act.length&&act.every(p=>S.locked[p.id])))once('to'+S.n+':'+S.t0,()=>{const n=S.n;roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||s.n!==n)return;s.phase='res';s.last={id:null,ok:null,at:t};return s})});
   }else if(S.phase==='ans'){
-    const by=S.by,lim=[...S.q.r].length*CHAR_MS+4000;
-    if(t-S.ansT0>lim||!plist[by])once('fw'+S.n+':'+S.ansT0,()=>roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==by)return;wrongApply(s,by,t);return s}).then(r=>{if(r.committed&&plist[by])roomRef.child('players/'+by+'/x').transaction(v=>(v||0)+1)}));
+    const by=S.by,n=S.n,lim=[...S.q.r].length*CHAR_MS+4000;
+    if(t-S.ansT0>lim||!plist[by])once('fw'+S.n+':'+S.ansT0,()=>roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==by)return;wrongApply(s,by,t);return s}).then(r=>{if(r.committed&&plist[by])scoreOnline(by,false,n)}));
   }else if(S.phase==='res'&&S.last&&t-S.last.at>3200){
     once('nx'+S.n,()=>{
-      if(P.some(p=>p.sc>=W())||S.n>=MQ()||!act.length)roomRef.child('st/phase').set('end');
+      if(P.some(p=>p.sc>=W())||S.n>=MQ())roomRef.child('st/phase').set('end');
       else roomRef.child('st').set(qState(S.n+1,t,S.used?Object.values(S.used):[]));
     });
   }
@@ -626,9 +638,9 @@ function onlineBuzz(){
   roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||(s.locked&&s.locked[me]))return;s.phase='ans';s.by=me;s.pbase=s.base+(t-s.t0)/SP;s.ansT0=t;s.typed='';return s});
 }
 function onlineAnswer(ok){
-  const t=now();
+  const t=now(),n=S.n;
   roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==me)return;if(ok){s.phase='res';s.last={id:me,ok:true,at:t}}else wrongApply(s,me,t);return s})
-  .then(r=>{if(r.committed)roomRef.child('players/'+me+'/'+(ok?'sc':'x')).transaction(v=>(v||0)+1)});
+  .then(r=>{if(r.committed)scoreOnline(me,ok,n)});
 }
 
 /* ===== 自分の解答入力 ===== */
@@ -636,16 +648,17 @@ let A=null;
 function answerFrame(t){
   if(!S||S.phase!=='ans'||S.by!==me){if(A){A=null;$('#inp').classList.add('hid')}return}
   const key=S.n+':'+S.ansT0,r=rchars();
-  if(!A||A.key!==key){A={key,pos:0,typed:'',ch:choicesFor(r[0]),dl:t+CHAR_MS,done:false};drawChoices();$('#inp').classList.remove('hid')}
+  if(!A||A.key!==key){A={key,pos:0,typed:'',ch:choicesFor(r[0]),dl:t+CHAR_MS+GUARD,ok:t+GUARD,done:false};drawChoices();$('#inp').classList.remove('hid');requestAnimationFrame(()=>{const q=$('.qbox');q.scrollTop=q.scrollHeight})}
   $('#tb').style.width=Math.max(0,(A.dl-t)/CHAR_MS*100)+'%';
   if(!A.done&&t>A.dl){A.done=true;submit(false)}
 }
 function drawChoices(){
   const box=$('#ch');box.replaceChildren();
-  for(const c of A.ch){const b=el('button',null,c);b.onclick=()=>pick(c);box.append(b)}
+  const w=now()<A.ok;for(const c of A.ch){const b=el('button',w?'wt':null,c);b.onclick=()=>pick(c);box.append(b)}
+  if(w){const k=A.key;setTimeout(()=>{if(A&&A.key===k)box.querySelectorAll('.wt').forEach(b=>b.classList.remove('wt'))},A.ok-now())}
 }
 function pick(c){
-  if(!A||A.done)return;const r=rchars();
+  if(!A||A.done||now()<A.ok)return;const r=rchars();
   if(c===r[A.pos]){
     sTick();A.typed+=c;A.pos++;
     if(mode==='on')roomRef.child('st/typed').set(A.typed);else S.typed=A.typed;
@@ -654,7 +667,7 @@ function pick(c){
   }else{A.done=true;if(mode==='cpu')S.typed=A.typed;submit(false)}
 }
 function submit(ok){if(mode==='cpu')resolveLocal(me,ok,now());else onlineAnswer(ok)}
-function canBuzz(){const p=myP();return S&&S.phase==='read'&&!(S.locked&&S.locked[me])&&p&&p.x<O()&&now()>=S.t0-200}
+function canBuzz(){const p=myP();return S&&S.phase==='read'&&!(S.locked&&S.locked[me])&&p&&!resting(p)&&now()>=S.t0-200}
 function buzz(){if(!canBuzz())return;audio();if(mode==='cpu')buzzLocal(me,now());else onlineBuzz()}
 $('#bz').addEventListener('pointerdown',e=>{e.preventDefault();buzz()});
 $('#bz').addEventListener('click',e=>{if(e.detail===0)buzz()});
@@ -672,11 +685,11 @@ function sounds(){
   prevLast=la;
 }
 function drawPlayers(){
-  const k=JSON.stringify([P.map(p=>[p.id,p.n,p.sc,p.x]),S&&S.by,me,BL.size]);
+  const k=JSON.stringify([P.map(p=>[p.id,p.n,p.sc,p.x,resting(p)]),S&&S.by,me,BL.size]);
   if(sig.pl===k)return;sig.pl=k;
   const box=$('#pl');box.replaceChildren();
   for(const p of P.slice(0,8)){
-    const c=el('div','pc'+(p.id===me?' me':'')+(S&&S.by===p.id?' on':'')+(p.x>=O()?' out':'')+(mode==='on'&&p.id!==me&&!p.cpu?' tap':''));
+    const c=el('div','pc'+(p.id===me?' me':'')+(S&&S.by===p.id?' on':'')+(resting(p)?' out':'')+(mode==='on'&&p.id!==me&&!p.cpu?' tap':''));
     c.onclick=()=>playerMenu(p);
     c.append(el('div','n',p.n));
     const s=el('div','s');const o=el('b',null,'○'+p.sc),x=el('i',null,'×'+p.x);s.append(o,x);c.append(s);
@@ -689,15 +702,15 @@ function rankList(box){
   rs.forEach((p,i)=>{const li=el('li');if(mode==='on'&&p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','r',(i+1)+'位'),el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span',null,'○'+p.sc+' ×'+p.x));box.append(li)});
 }
 const LVN=['すべて','かんたん','ふつう','むずかしい'];
-function cfgText(c){return c.win+'問先取・'+(+c.out?c.out+'回まちがえで失格':'失格なし')+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
+function cfgText(c){return c.win+'点先取・'+(PENS[c.pen]||PENS.rest)+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
   if(isRand||!cfg)return;
   if(hostId!==me){box.append(el('p','cfgt',cfgText(cfg)));return}
   const g=el('div','cfg');
-  const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'?s.value:+s.value});l.append(s);g.append(l)};
-  sel('何問先取','win',[[3,'3問'],[5,'5問'],[7,'7問'],[10,'10問']]);
-  sel('失格になるまちがい','out',[[1,'1回'],[2,'2回'],[3,'3回'],[0,'失格なし']]);
+  const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'?s.value:+s.value});l.append(s);g.append(l)};
+  sel('何点先取','win',[[3,'3点'],[5,'5点'],[7,'7点'],[10,'10点']]);
+  sel('まちがえたとき','pen',Object.entries(PENS).map(([k,v])=>[k,v.replace('まちがえたら','').replace('まちがえても','')]));
   sel('ジャンル','g',[['all','すべて'],...genOpts(),['my','自作問題（'+myQs.length+'問）']]);
   sel('難しさ','lv',[[0,'すべて'],[1,'かんたん'],[2,'ふつう'],[3,'むずかしい']]);
   sel('最大人数','max',[2,3,4,5,6,7,8].map(n=>[n,n+'人']));
@@ -765,12 +778,12 @@ function draw(){
   const p=myP();
   if(ph==='ans')st=S.by===me?'答えを選んで！':nameOf(S.by)+' が解答中…';
   else if(ph==='read'){
-    if(p&&p.x>=O())st='失格… 見学中';
+    if(resting(p))st='お手付きのため、この問題はお休み';
     else if(S.locked&&S.locked[me])st='この問題はおやすみ';
     else st=t<S.t0?'第'+S.n+'問':'';
   }
   set('st','t',st);
-  set('bz','h',ph==='ans'&&S.by===me);
+  set('bz','h',ph==='ans'&&S.by===me);$('#game').classList.toggle('am',ph==='ans'&&S.by===me);$('#play').classList.toggle('gm',ph!=='wait'&&ph!=='end');
   set('bz','d',!canBuzz());
 }
 
@@ -848,7 +861,7 @@ $('#rm-back').onclick=()=>{stopLobby();show('home')};
 $('#rm-make').onclick=async()=>{
   const lock=$('#rm-lock').checked,c=rndCode();
   const name=cleanName(($('#rm-name').value.trim()||myName()+'の部屋').slice(0,16),myName()+'の部屋');
-  await joinRoom('f'+c,false,{name,win:5,out:3,g:'all',lv:0,max:8,cl:1,lock,lid:'l'+rndCode()+rndCode()});
+  await joinRoom('f'+c,false,{name,win:5,pen:'rest',g:'all',lv:0,max:8,cl:1,lock,lid:'l'+rndCode()+rndCode()});
 };
 $('#rm-code').onclick=async()=>{
   const c=$('#cd').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,16);
@@ -868,7 +881,7 @@ $('#quit').onclick=home;$('#e-home').onclick=()=>{home();if(ads.due)adInter()};
 $('#e-again').onclick=()=>{
   if(mode==='cpu'){if(ads.due)return adInter().then(cpuStart);return cpuStart()}
   if(hostId!==me)return;
-  const ups={st:{phase:'wait',n:0}};for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0}
+  const ups={st:{phase:'wait',n:0}};for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
   hw='';roomRef.update(ups);
 };
 document.addEventListener('keydown',e=>{
