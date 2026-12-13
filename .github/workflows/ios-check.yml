@@ -36,10 +36,11 @@ jobs:
           APP=$(find "$RUNNER_TEMP/dd/Build/Products" -name 'App.app' -maxdepth 3 | head -1)
           xcrun simctl install "$UDID" "$APP"
           xcrun simctl launch "$UDID" jp.hayaoshiquiz.app
-          sleep 25
           mkdir -p shots
-          xcrun simctl io "$UDID" screenshot shots/launch.png
-          xcrun simctl spawn "$UDID" log show --last 2m --predicate 'process == "App"' --style compact > shots/app-log.txt || true
+          sleep 20; xcrun simctl io "$UDID" screenshot shots/launch-20s.png
+          sleep 40; xcrun simctl io "$UDID" screenshot shots/launch-60s.png
+          sleep 60; xcrun simctl io "$UDID" screenshot shots/launch.png
+          xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "App" OR process CONTAINS "WebContent"' --style compact > shots/app-log.txt || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
