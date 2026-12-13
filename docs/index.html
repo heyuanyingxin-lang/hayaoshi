@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <title>はやおしクイズ</title>
@@ -51,6 +51,11 @@ input{width:100%;min-height:48px;font-size:16px;padding:8px 12px;border-radius:1
 .sheet h3{margin:0;font-size:17px;text-align:center}.sheet p{margin:0;font-size:14px;color:var(--sub);line-height:1.6}
 .sheet .btn.red{background:var(--red);box-shadow:0 4px 0 var(--redd)}
 .tap{cursor:pointer}
+:root{--sat:max(env(safe-area-inset-top,0px),var(--safe-area-inset-top,0px));--sab:max(env(safe-area-inset-bottom,0px),var(--safe-area-inset-bottom,0px))}
+html .hero{padding-top:calc(36px + var(--sat))}
+html #play{padding-top:calc(10px + var(--sat));padding-bottom:calc(16px + var(--sab))}
+html #rooms,html #make{padding-top:calc(10px + var(--sat));padding-bottom:calc(30px + var(--sab))}
+html .wrap.menu{padding-bottom:calc(24px + var(--sab))}
 .btn.gold{background:linear-gradient(#ffcc33,#f5a400);color:#4a2c00;box-shadow:0 4px 0 #c47f00}
 .emsg p{margin:6px 0;text-align:center}.emsg .big{font-weight:800;color:var(--blue);font-size:17px}.emsg .btn{margin-top:6px}
 .recs{max-height:56vh;overflow-y:auto}.recs h4{margin:10px 0 6px}.recs .rank{max-height:none}.rank .r2{font-size:12px;color:var(--sub);max-width:45%;text-align:right}.rank li.no{opacity:.55}
