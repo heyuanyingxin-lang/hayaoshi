@@ -1,0 +1,45 @@
+# App Storeの文章・スクショ・審査メモを自動で入れる（アプリ本体は送らない）
+# 必要なGitHub Secrets：ASC_KEY_ID / ASC_ISSUER_ID / ASC_KEY_P8（ios.ymlと同じ）
+name: iOS store text
+on:
+  workflow_dispatch:
+jobs:
+  deliver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install fastlane --no-document
+      - name: 合いカギ（APIキー）を一時ファイルにする
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          json.dump({"key_id": os.environ["ASC_KEY_ID"], "issuer_id": os.environ["ASC_ISSUER_ID"],
+                     "key": os.environ["ASC_KEY_P8"], "in_house": False},
+                    open(os.environ["RUNNER_TEMP"] + "/asc.json", "w"))
+          PY
+      - name: 文章とスクショをApp Store Connectへ
+        run: |
+          VER=$(grep -m1 -o 'MARKETING_VERSION = [0-9.]*' ios/App/App.xcodeproj/project.pbxproj | awk '{print $3}')
+          echo "version: $VER"
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/asc.json" \
+            --app_identifier jp.hayaoshiquiz.app \
+            --app_version "$VER" \
+            --metadata_path fastlane/metadata \
+            --screenshots_path fastlane/screenshots \
+            --skip_binary_upload true \
+            --overwrite_screenshots true \
+            --submit_for_review false \
+            --automatic_release false \
+            --run_precheck_before_submit false \
+            --force true
+      - if: always()
+        run: rm -f "$RUNNER_TEMP/asc.json"
