@@ -65,6 +65,7 @@ html .hero{padding-top:calc(36px + var(--sat))}
 html #play{padding-top:calc(10px + var(--sat));padding-bottom:calc(16px + var(--sab))}
 html #rooms,html #make{padding-top:calc(10px + var(--sat));padding-bottom:calc(30px + var(--sab))}
 html .wrap.menu{padding-bottom:calc(24px + var(--sab))}
+.btn.gold.on{background:var(--card);color:var(--sub);box-shadow:none;border:2px solid var(--line,#ccd)}
 .btn.gold{background:linear-gradient(#ffcc33,#f5a400);color:#4a2c00;box-shadow:0 4px 0 #c47f00}
 .emsg p{margin:6px 0;text-align:center}.emsg .big{font-weight:800;color:var(--blue);font-size:17px}.emsg .btn{margin-top:6px}
 .recs{max-height:56vh;overflow-y:auto}.recs h4{margin:10px 0 6px}.recs .rank{max-height:none}.rank .r2{font-size:12px;color:var(--sub);max-width:45%;text-align:right}.rank li.no{opacity:.55}
@@ -179,7 +180,8 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <ol id="w-list"></ol>
     <div class="row2 hid" id="w-cpu"><button class="btn w" id="w-cpu-add">＋ CPUを追加</button><button class="btn w" id="w-cpu-del">− CPUを減らす</button></div>
     <div class="status" id="w-st"></div>
-    <button class="btn" id="w-start">スタート</button>
+    <button class="btn gold" id="w-ready">準備OK！</button>
+    <button class="btn" id="w-start">今すぐスタート</button>
   </div>
 
   <div id="game" class="hid" style="display:flex;flex-direction:column;gap:10px;flex:1">
@@ -714,7 +716,7 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
   pr.onDisconnect().remove();
   await roomRef.child('host').transaction(h=>h||me);
   await roomRef.child('st').transaction(s=>s||{phase:'wait',n:0,c0:now()});
-  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu,rt:+v.rt||0,ad:+v.ad||0})).sort((a,b)=>a.j-b.j);checkHost()});
+  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu,rt:+v.rt||0,ad:+v.ad||0,rd:!!v.rd})).sort((a,b)=>a.j-b.j);checkHost()});
   roomRef.child('host').on('value',s=>{hostId=s.val();checkHost()});
   roomRef.child('cfg').on('value',s=>{cfg=s.val()});stampListen();gid=0;roomRef.child('gid').on('value',s=>{gid=s.val()||0});
   roomRef.child('st').on('value',s=>{const v=s.val();S=v?Object.assign({locked:{},typed:'',last:null,by:null},v):null});
@@ -734,7 +736,7 @@ async function startGame(){
   if(adBusy()){toast('広告を見ている人がいます。終わるまで少し待ってね');return}
   POOL=isRand?poolFor('all',BANDS[roomBand].d):poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
   const t=now(),ups={};
-  for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
+  for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0;ups['players/'+id+'/rd']=false}
   ups.st=qState(1,t,[]);ups.gid=t;
   await roomRef.update(ups);
   if(isRand)db.ref('open/'+BANDS[roomBand].k).transaction(o=>o&&o.code===code?null:o);
@@ -789,11 +791,13 @@ function hostLoop(){
   if(!roomRef||hostId!==me||!S)return;
   const t=now(),act=P.filter(p=>!resting(p));
   if(S.phase==='wait'){
-    if(isRand){
-      const hn=P.filter(p=>!p.cpu).length;
-      if(P.length>=2&&!S.startAt)once('sa',()=>roomRef.child('st/startAt').set(t+10000));
-      if(S.startAt&&adBusy()){if(t>=S.startAt-3000)once('ext'+S.startAt,()=>roomRef.child('st/startAt').set(t+8000))}
-      else if(S.startAt&&(t>=S.startAt||P.length>=4)&&P.length>=2)once('go'+S.startAt,startGame);
+    /* 開始：人が全員「準備OK」なら、すぐ開始。だれかが押してから45秒たったら、押していない人がいても開始 */
+    const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,rk=String(gid||0);
+    if(adBusy()){if(S.startAt&&t>=S.startAt-3000)once('ext'+S.startAt,()=>roomRef.child('st/startAt').set(t+8000))}
+    else if(P.length>=2){
+      if(hum.length&&rdy===hum.length)once('go'+rk,startGame);
+      else if(rdy>0&&!S.startAt)once('sa'+rk,()=>roomRef.child('st/startAt').set(t+READY_WAIT));
+      else if(S.startAt&&t>=S.startAt)once('go'+rk,startGame);
     }
     return;
   }
@@ -903,10 +907,10 @@ function draw(){
   const ph=S?S.phase:'wait';adPhase(ph);
   set('wait','h',ph!=='wait');set('game','h',ph==='wait'||ph==='end');set('end','h',ph!=='end');
   if(ph==='wait'){
-    const k=JSON.stringify([P.map(p=>p.n+(p.ad&&now()-p.ad<45000?'*':'')),hostId===me,S&&S.startAt,isRand,cfg,BL.size]);
+    const k=JSON.stringify([P.map(p=>p.n+(p.ad&&now()-p.ad<45000?'*':'')+(p.rd?'+':'')),hostId===me,S&&S.startAt,isRand,cfg,BL.size]);
     if(sig.cf!==JSON.stringify([cfg,hostId===me,isRand])){sig.cf=JSON.stringify([cfg,hostId===me,isRand]);drawCfg()}
     if(sig.w!==k){sig.w=k;
-      const l=$('#w-list');l.replaceChildren();P.forEach(p=>{const li=el('li');li.dataset.sid=p.id;if(p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','nm',(p.id===me?p.n+'（自分）':p.n)+(isRand&&!p.cpu&&p.rt?' '+p.rt:'')+(p.ad&&now()-p.ad<45000?'（広告中）':'')),el('span','r',p.id===hostId?'ホスト':(p.cpu?'CPU':'')));l.append(li)});
+      const l=$('#w-list');l.replaceChildren();P.forEach(p=>{const li=el('li');li.dataset.sid=p.id;if(p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','nm',(p.cpu||p.rd?'✅ ':'')+(p.id===me?p.n+'（自分）':p.n)+(isRand&&!p.cpu&&p.rt?' '+p.rt:'')+(p.ad&&now()-p.ad<45000?'（広告中）':'')),el('span','r',p.id===hostId?'ホスト':(p.cpu?'CPU':'')));l.append(li)});
       $('#w-codebox').classList.toggle('hid',isRand);$('#w-code').textContent=code.slice(1);
       $('#w-h').textContent=isRand?'対戦相手をさがしています':(cfg&&cfg.name?cleanName(cfg.name,'部屋'):'メンバーを待っています');
       $('#w-start').classList.toggle('hid',isRand||hostId!==me);
@@ -917,9 +921,13 @@ function draw(){
     $('#w-cpu').classList.toggle('hid',!isRand&&hostId!==me);
     $('#w-cpu-add').disabled=P.length>=mx||P.filter(p=>p.cpu).length>=BOTN.length;
     $('#w-cpu-del').disabled=!P.some(p=>p.cpu);
+    const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,mine=P.find(p=>p.id===me);
+    const rb=$('#w-ready');rb.textContent=mine&&mine.rd?'準備OKを取り消す':'準備OK！';rb.classList.toggle('on',!!(mine&&mine.rd));
     let st='';
-    if(isRand)st=adBusy()?'広告を見ている人を待っています…':S&&S.startAt?'まもなく開始… '+Math.max(0,Math.ceil((S.startAt-t)/1000))+'秒':(P.length<2?'ほかの人を待っています（CPUも追加できます）':'');
-    else st=hostId===me?(P.length<2?'2人以上でスタートできます（CPUも追加できます）':''):'ホストがスタートするのを待っています';
+    if(adBusy())st='広告を見ている人を待っています…';
+    else if(P.length<2)st=isRand?'ほかの人を待っています（CPUも追加できます）':'2人以上で始められます（CPUも追加できます）';
+    else if(!rdy)st='準備ができたら「準備OK！」を押してね。全員そろったらすぐ始まります';
+    else st='準備OK '+rdy+'/'+hum.length+'人　全員そろったらすぐ開始'+(S&&S.startAt?'（あと'+Math.max(0,Math.ceil((S.startAt-t)/1000))+'秒で自動開始）':'');
     set('w-st','t',st);set('qn','t',isRand?'ランダムマッチ':'ルームマッチ');
     return;
   }
@@ -1056,6 +1064,7 @@ $('#w-cpu-add').onclick=()=>{
 $('#w-cpu-del').onclick=()=>{
   if((!isRand&&hostId!==me)||!roomRef)return;const b=P.filter(p=>p.cpu).pop();if(b)roomRef.child('players/'+b.id).remove();
 };
+$('#w-ready').onclick=()=>{if(!roomRef)return;const m=P.find(p=>p.id===me);roomRef.child('players/'+me+'/rd').set(!(m&&m.rd))};
 $('#w-start').onclick=()=>{if(hostId===me&&!$('#w-start').disabled)startGame()};
 function home(){adIn=false;stampOff();$('#stbtn').classList.add('hid');$('#stp').classList.add('hid');if(mode==='on')leaveRoom();clearInterval(cpu.iv);cpu.rng=null;cpu.daily=null;cpuSel();dailyBtn();cancelAnimationFrame(raf);mode=null;S=null;A=null;show('home')}
 $('#go-rank').onclick=showRanking;rateHome();
@@ -1064,7 +1073,7 @@ $('#quit').onclick=home;$('#e-home').onclick=()=>{home();if(ads.due)adInter()};
 $('#e-again').onclick=()=>{
   if(mode==='cpu'){const f=cpu.daily?dailyStart:()=>cpuStart();if(ads.due)return adInter().then(f);return f()}
   if(hostId!==me)return;
-  const ups={st:{phase:'wait',n:0}};for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0}
+  const ups={st:{phase:'wait',n:0}};for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0;ups['players/'+id+'/rd']=false}
   hw='';roomRef.update(ups);
 };
 document.addEventListener('keydown',e=>{
@@ -1078,6 +1087,7 @@ document.addEventListener('keydown',e=>{
 const AdM=(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()&&Capacitor.Plugins&&Capacitor.Plugins.AdMob)||null;
 const ads={ok:false,inter:false,due:false,busy:false};
 let adIn=false;
+const READY_WAIT=45000;
 const adBusy=()=>P.some(p=>p.ad&&now()-p.ad<45000);
 const INTER_EVERY=3,INTER_GAP_MS=3*60*1000,FREE_FIRST=5;
 const adPlat=()=>(window.Capacitor&&Capacitor.getPlatform&&Capacitor.getPlatform())||'web';
