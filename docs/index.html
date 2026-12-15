@@ -791,13 +791,14 @@ function hostLoop(){
   if(!roomRef||hostId!==me||!S)return;
   const t=now(),act=P.filter(p=>!resting(p));
   if(S.phase==='wait'){
-    /* 開始：人が全員「準備OK」なら、すぐ開始。だれかが押してから45秒たったら、押していない人がいても開始 */
+    /* 開始：人が全員「準備OK」ならすぐ開始。ランダムマッチは2人そろうと自動で20秒カウント（4人ならすぐ）。ルームマッチはオーナーか全員準備OKで開始 */
     const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,rk=String(gid||0);
     if(adBusy()){if(S.startAt&&t>=S.startAt-3000)once('ext'+S.startAt,()=>roomRef.child('st/startAt').set(t+8000))}
     else if(P.length>=2){
       if(hum.length&&rdy===hum.length)once('go'+rk,startGame);
-      else if(rdy>0&&!S.startAt)once('sa'+rk,()=>roomRef.child('st/startAt').set(t+READY_WAIT));
-      else if(S.startAt&&t>=S.startAt)once('go'+rk,startGame);
+      else if(isRand&&P.length>=4)once('go'+rk,startGame);
+      else if(isRand&&!S.startAt)once('sa'+rk,()=>roomRef.child('st/startAt').set(t+READY_WAIT));
+      else if(isRand&&S.startAt&&t>=S.startAt)once('go'+rk,startGame);
     }
     return;
   }
@@ -926,8 +927,8 @@ function draw(){
     let st='';
     if(adBusy())st='広告を見ている人を待っています…';
     else if(P.length<2)st=isRand?'ほかの人を待っています（CPUも追加できます）':'2人以上で始められます（CPUも追加できます）';
-    else if(!rdy)st='準備ができたら「準備OK！」を押してね。全員そろったらすぐ始まります';
-    else st='準備OK '+rdy+'/'+hum.length+'人　全員そろったらすぐ開始'+(S&&S.startAt?'（あと'+Math.max(0,Math.ceil((S.startAt-t)/1000))+'秒で自動開始）':'');
+    else if(isRand)st='まもなく開始… '+(S&&S.startAt?Math.max(0,Math.ceil((S.startAt-t)/1000))+'秒':'')+'（全員が「準備OK！」ならすぐ開始'+(rdy?'・'+rdy+'/'+hum.length+'人OK':'')+'）';
+    else st=(rdy?'準備OK '+rdy+'/'+hum.length+'人　':'')+'全員が「準備OK！」かオーナーの「今すぐスタート」で開始';
     set('w-st','t',st);set('qn','t',isRand?'ランダムマッチ':'ルームマッチ');
     return;
   }
@@ -1087,7 +1088,7 @@ document.addEventListener('keydown',e=>{
 const AdM=(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform()&&Capacitor.Plugins&&Capacitor.Plugins.AdMob)||null;
 const ads={ok:false,inter:false,due:false,busy:false};
 let adIn=false;
-const READY_WAIT=45000;
+const READY_WAIT=20000;
 const adBusy=()=>P.some(p=>p.ad&&now()-p.ad<45000);
 const INTER_EVERY=2,INTER_GAP_MS=3*60*1000,FREE_FIRST=5;
 const adPlat=()=>(window.Capacitor&&Capacitor.getPlatform&&Capacitor.getPlatform())||'web';
