@@ -294,7 +294,7 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a
 let cfg=null;
 let roomMd='party';
 const PARTY=()=>mode==='cpu'?!!(cpu&&cpu.party):mode==='on'?(isRand?roomMd==='party':!!(cfg&&cfg.md==='party')):false;
-/* 「みんなで」ルール：4人で対戦。1問に答えられるのは先に押した3人まで。正解は1番目+20・2番目+15・3番目+10、まちがい−10。70点先取・最大20問 */
+/* 「みんなで」ルール：4人で対戦。1問に答えられるのは先に押した3人まで。正解は1番目+20・2番目+15・3番目+10、まちがい−10。70点先取・最大30問 */
 /* 1対1（ランダムマッチ）：点数はふつう（正解+1・まちがい−1・5点先取）で最大30問。相手がまちがえたら、問題文を全部出してから押せる */
 const DUEL=()=>mode==='on'&&isRand&&roomMd==='duel';
 const PW=()=>mode==='on'&&!isRand&&cfg?(+cfg.pw||70):70;
@@ -303,7 +303,7 @@ const W=()=>PARTY()?PW():mode==='cpu'&&cpu.daily?99:mode==='on'&&cfg?(+cfg.win||
 const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'minus';
 const PENS={minus:'まちがえたら1点マイナス',none:'お手付きなし',rest:'まちがえたら次の1問お休み',both:'まちがえたら1点マイナス＋次の1問お休み'};
 const resting=p=>!!(p&&S&&p.rs&&p.rs===S.n);
-const MQ=()=>DUEL()?30:PARTY()?20:mode==='cpu'&&cpu.daily?10:Math.max(MAXQ,W()*3);
+const MQ=()=>DUEL()?30:PARTY()?30:mode==='cpu'&&cpu.daily?10:Math.max(MAXQ,W()*3);
 const GUARD=450,SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,MAXQ=15;
 
 /* ===== 問題（a=答え、r=入力する読み） ===== */
