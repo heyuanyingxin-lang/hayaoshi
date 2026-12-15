@@ -103,7 +103,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
     <div class="row2"><button class="btn w" id="go-rank">ランキング</button><button class="btn w" id="go-rec">記録・実績</button></div>
     <p class="note" id="h-rate"></p>
     <button class="btn w" id="go-cpu">CPUと対戦</button>
-    <label>CPU対戦のルール<select id="cpurule"><option value="n">ふつう（正解+1・まちがい−1・5点先取）</option><option value="party">みんなで（1番目+20・2〜3番目+10・70点先取）</option></select></label>
+    <label>CPU対戦のルール<select id="cpurule"><option value="n">ふつう（正解+1・まちがい−1・5点先取）</option><option value="party">みんなで（4人・1番目+20・2番目+15・3番目+10・70点先取）</option></select></label>
     <label>CPUの強さ<select id="cpulv"><option value="1">よわい</option><option value="2">ふつう</option><option value="3">つよい</option><option value="4">めっちゃつよい</option><option value="5">最強</option></select></label>
     <p class="note" id="h-dan"></p>
     <div class="pair2">
@@ -294,9 +294,9 @@ const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a
 let cfg=null;
 let roomMd='party';
 const PARTY=()=>mode==='cpu'?!!(cpu&&cpu.party):mode==='on'?(isRand?roomMd==='party':!!(cfg&&cfg.md==='party')):false;
-/* 「みんなで」ルール：1問に答えられるのは先に押した3人まで。1番目の正解+20・2〜3番目の正解+10・まちがい−10。70点先取・最大20問 */
+/* 「みんなで」ルール：4人で対戦。1問に答えられるのは先に押した3人まで。正解は1番目+20・2番目+15・3番目+10、まちがい−10。70点先取・最大20問 */
 const PW=()=>mode==='on'&&!isRand&&cfg?(+cfg.pw||70):70;
-const ptsOf=(ok,bo)=>ok?(bo===1?20:10):-10;
+const ptsOf=(ok,bo)=>ok?([0,20,15,10][bo]||10):-10;
 const W=()=>PARTY()?PW():mode==='cpu'&&cpu.daily?99:mode==='on'&&cfg?(+cfg.win||5):WIN;
 const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'minus';
 const PENS={minus:'まちがえたら1点マイナス',none:'お手付きなし',rest:'まちがえたら次の1問お休み',both:'まちがえたら1点マイナス＋次の1問お休み'};
@@ -803,11 +803,8 @@ function hostLoop(){
     const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,rk=String(gid||0);
     if(adBusy()){if(S.startAt&&t>=S.startAt-3000)once('ext'+S.startAt,()=>roomRef.child('st/startAt').set(t+8000))}
     else if(P.length>=2){
-      if(hum.length&&rdy===hum.length)once('go'+rk,startGame);
-      else if(isRand&&roomMd==='duel')once('go'+rk,startGame);
-      else if(isRand&&P.length>=4)once('go'+rk,startGame);
-      else if(isRand&&!S.startAt)once('sa'+rk,()=>roomRef.child('st/startAt').set(t+READY_WAIT));
-      else if(isRand&&S.startAt&&t>=S.startAt)once('go'+rk,startGame);
+      if(isRand){if(roomMd==='duel'||P.length>=4)once('go'+rk,startGame)}
+      else if(hum.length&&rdy===hum.length)once('go'+rk,startGame);
     }
     return;
   }
@@ -902,7 +899,7 @@ function drawCfg(){
   if(hostId!==me){box.append(el('p','cfgt',cfgText(cfg)));return}
   const g=el('div','cfg');
   const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'||key==='md'?s.value:+s.value});l.append(s);g.append(l)};
-  sel('ルール','md',[['n','ふつう（正解+1・まちがい−1）'],['party','みんなで（1番目+20・2〜3番目+10・まちがい−10）']]);
+  sel('ルール','md',[['n','ふつう（正解+1・まちがい−1）'],['party','みんなで（1番目+20・2番目+15・3番目+10・まちがい−10）']]);
   if(cfg.md==='party')sel('何点先取','pw',[[50,'50点'],[70,'70点'],[100,'100点']]);
   else{sel('何点先取','win',[[3,'3点'],[5,'5点'],[7,'7点'],[10,'10点']]);
   sel('まちがえたとき','pen',Object.entries(PENS).map(([k,v])=>[k,v.replace('まちがえたら','')]));}
@@ -936,9 +933,11 @@ function draw(){
     const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,mine=P.find(p=>p.id===me);
     const rb=$('#w-ready');rb.textContent=mine&&mine.rd?'準備OKを取り消す':'準備OK！';rb.classList.toggle('on',!!(mine&&mine.rd));
     let st='';
+    $('#w-ready').classList.toggle('hid',isRand);
     if(adBusy())st='広告を見ている人を待っています…';
+    else if(isRand&&roomMd==='party'&&P.length<4)st='4人そろうと始まります（あと'+(4-P.length)+'人・CPUも追加できます）';
     else if(P.length<2)st=isRand?'ほかの人を待っています（CPUも追加できます）':'2人以上で始められます（CPUも追加できます）';
-    else if(isRand)st='まもなく開始… '+(S&&S.startAt?Math.max(0,Math.ceil((S.startAt-t)/1000))+'秒':'')+'（全員が「準備OK！」ならすぐ開始'+(rdy?'・'+rdy+'/'+hum.length+'人OK':'')+'）';
+    else if(isRand)st=roomMd==='duel'?'まもなく開始…':'4人そろうと始まります（あと'+Math.max(0,4-P.length)+'人・CPUも追加できます）';
     else st=(rdy?'準備OK '+rdy+'/'+hum.length+'人　':'')+'全員が「準備OK！」かオーナーの「今すぐスタート」で開始';
     set('w-st','t',st);set('qn','t',isRand?'ランダムマッチ':'ルームマッチ');
     return;
