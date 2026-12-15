@@ -989,7 +989,7 @@ function draw(){
 }
 
 /* ===== ボタン ===== */
-$('#go-cpu').onclick=cpuStart;
+$('#go-cpu').onclick=withAd(()=>cpuStart());
 let editI=-1;
 function saveMy(){store.set('hq-my',JSON.stringify(myQs));fillSrc()}
 function drawMake(){
@@ -1028,7 +1028,7 @@ $('#rep').onclick=()=>{if(!S||!S.q)return;const x={q:S.q.q,a:S.q.a,r:S.q.r,at:Da
 fillSrc();
 {const v=store.get('hq-cpulv');if(v)$('#cpulv').value=v}
 cpuSel();dailyBtn();{const v=store.get('hq-cpurule');if(v)$('#cpurule').value=v}
-$('#go-rand').onclick=()=>needTerms(()=>goOnline(true,'party'));$('#go-rand1').onclick=()=>needTerms(()=>goOnline(true,'duel'));
+$('#go-rand').onclick=()=>needTerms(withAd(()=>goOnline(true,'party')));$('#go-rand1').onclick=()=>needTerms(withAd(()=>goOnline(true,'duel')));
 async function ensureFb(){
   audio();store.set('hq-name',$('#nm').value.trim());
   $('#h-note').textContent='接続中…';
@@ -1081,7 +1081,7 @@ $('#w-ready').onclick=()=>{if(!roomRef)return;const m=P.find(p=>p.id===me);roomR
 $('#w-start').onclick=()=>{if(hostId===me&&!$('#w-start').disabled)startGame()};
 function home(){adIn=false;stampOff();$('#stbtn').classList.add('hid');$('#stp').classList.add('hid');if(mode==='on')leaveRoom();clearInterval(cpu.iv);cpu.rng=null;cpu.daily=null;cpuSel();dailyBtn();cancelAnimationFrame(raf);mode=null;S=null;A=null;show('home')}
 $('#go-rank').onclick=showRanking;rateHome();
-$('#go-rec').onclick=showRecords;stampPal();$('#stbtn').onclick=()=>$('#stp').classList.toggle('hid');$('#go-daily').onclick=()=>{if(dailyDone())showDaily(true);else dailyStart()};
+$('#go-rec').onclick=showRecords;stampPal();$('#stbtn').onclick=()=>$('#stp').classList.toggle('hid');$('#go-daily').onclick=()=>{if(dailyDone())showDaily(true);else withAd(dailyStart)()};
 $('#quit').onclick=home;$('#e-home').onclick=()=>{home();if(ads.due)adInter()};
 $('#e-again').onclick=()=>{
   if(mode==='cpu'){const f=cpu.daily?dailyStart:()=>cpuStart();if(ads.due)return adInter().then(f);return f()}
@@ -1113,7 +1113,10 @@ async function adInit(){
   if(adPlat()==='ios'){try{const t=await AdM.trackingAuthorizationStatus();if(t&&t.status==='notDetermined')await AdM.requestTrackingAuthorization()}catch(e){}}
   try{await AdM.initialize({});}catch(e){return}
   ads.ok=true;adPrepInter();
+  /* 広告の途中でアプリを閉じた人：出しそびれた広告を、次に試合を始めるときに出す */
+  if(store.get('hq-addue')==='1'&&!noAds())ads.due=true;
 }
+function withAd(f){return(...a)=>{if(ads.ok&&ads.due&&ads.inter&&!ads.busy)return adInter().then(()=>f(...a));return f(...a)}}
 function adPhase(ph){
   if(!ads.ok)return;
   const playing=!$('#play').classList.contains('hid')&&(ph==='read'||ph==='ans'||ph==='res');
@@ -1121,7 +1124,7 @@ function adPhase(ph){
   if(ph==='end'&&adIn){adIn=false;
     const c=(+store.get('hq-mc')||0)+1;store.set('hq-mc',c);
     const tot=(+store.get('hq-total')||0)+1;store.set('hq-total',tot);
-    if(tot>FREE_FIRST&&c>=INTER_EVERY&&Date.now()-(+store.get('hq-lastad')||0)>=INTER_GAP_MS&&!noAds())ads.due=true;
+    if(tot>FREE_FIRST&&c>=INTER_EVERY&&Date.now()-(+store.get('hq-lastad')||0)>=INTER_GAP_MS&&!noAds()){ads.due=true;store.set('hq-addue','1')}
   }
   if(ph==='wait'&&ads.due)adInter();
 }
@@ -1130,7 +1133,7 @@ async function adInter(){
   if(!ads.inter)return; /* 用意できていなければ次に持ちこす */
   ads.busy=true;const ar=mode==='on'&&roomRef?roomRef.child('players/'+me+'/ad'):null;
   if(ar)try{await ar.set(firebase.database.ServerValue.TIMESTAMP)}catch(e){}
-  try{await AdM.showInterstitial();ads.due=false;store.set('hq-mc',0);store.set('hq-lastad',Date.now());track('ad_inter')}catch(e){}
+  try{await AdM.showInterstitial();ads.due=false;store.set('hq-addue','0');store.set('hq-mc',0);store.set('hq-lastad',Date.now());track('ad_inter')}catch(e){}
   if(ar)ar.remove().catch(()=>{});
   ads.busy=false;adPrepInter();
 }
