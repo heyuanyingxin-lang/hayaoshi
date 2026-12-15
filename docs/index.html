@@ -295,13 +295,15 @@ let cfg=null;
 let roomMd='party';
 const PARTY=()=>mode==='cpu'?!!(cpu&&cpu.party):mode==='on'?(isRand?roomMd==='party':!!(cfg&&cfg.md==='party')):false;
 /* 「みんなで」ルール：4人で対戦。1問に答えられるのは先に押した3人まで。正解は1番目+20・2番目+15・3番目+10、まちがい−10。70点先取・最大20問 */
+/* 1対1（ランダムマッチ）：点数はふつう（正解+1・まちがい−1・5点先取）で最大30問。相手がまちがえたら、問題文を全部出してから押せる */
+const DUEL=()=>mode==='on'&&isRand&&roomMd==='duel';
 const PW=()=>mode==='on'&&!isRand&&cfg?(+cfg.pw||70):70;
 const ptsOf=(ok,bo)=>ok?([0,20,15,10][bo]||10):-10;
 const W=()=>PARTY()?PW():mode==='cpu'&&cpu.daily?99:mode==='on'&&cfg?(+cfg.win||5):WIN;
 const PEN=()=>mode==='on'&&cfg&&PENS[cfg.pen]?cfg.pen:'minus';
 const PENS={minus:'まちがえたら1点マイナス',none:'お手付きなし',rest:'まちがえたら次の1問お休み',both:'まちがえたら1点マイナス＋次の1問お休み'};
 const resting=p=>!!(p&&S&&p.rs&&p.rs===S.n);
-const MQ=()=>PARTY()?20:mode==='cpu'&&cpu.daily?10:Math.max(MAXQ,W()*3);
+const MQ=()=>DUEL()?30:PARTY()?20:mode==='cpu'&&cpu.daily?10:Math.max(MAXQ,W()*3);
 const GUARD=450,SP=130,AFTER=5000,CPU_AFTER=7000,CHAR_MS=4000,WIN=5,MAXQ=15;
 
 /* ===== 問題（a=答え、r=入力する読み） ===== */
@@ -751,7 +753,7 @@ async function startGame(){
 }
 function once(key,fn){if(hw===key)return;hw=key;fn()}
 function scoreOnline(id,ok,n,bo){const b='players/'+id+'/';if(PARTY()){if(!ok)roomRef.child(b+'x').transaction(v=>(v||0)+1);return roomRef.child(b+'sc').transaction(v=>(v||0)+ptsOf(ok,bo))}if(ok)return roomRef.child(b+'sc').transaction(v=>(v||0)+1);const pe=PEN();roomRef.child(b+'x').transaction(v=>(v||0)+1);if(pe==='rest'||pe==='both')roomRef.child(b+'rs').set(n+1);if(pe==='minus'||pe==='both')roomRef.child(b+'sc').transaction(v=>(v||0)-1)}
-function wrongApply(s,id,t){s.locked=s.locked||{};s.locked[id]=true;s.last={id,ok:false,at:t};if(PARTY()&&(s.bn||0)>=3){s.phase='res';s.by=null;return}s.phase='read';s.base=s.pbase;s.t0=t;s.by=null;s.typed=''}
+function wrongApply(s,id,t){s.locked=s.locked||{};s.locked[id]=true;s.last={id,ok:false,at:t};if(PARTY()&&(s.bn||0)>=3){s.phase='res';s.by=null;return}s.phase='read';s.base=DUEL()&&s.q?[...s.q.q].length:s.pbase;s.t0=t;s.by=null;s.typed=''}
 const CLV=[null,
  {n:'よわい',after:[4000,800],p:.45,acc:[.8,.7,.55]},
  {n:'ふつう',after:[2000,800],p:.55,acc:[.85,.75,.6]},
@@ -894,7 +896,7 @@ const LVN=['すべて','かんたん','ふつう','むずかしい'];
 function cfgText(c){return (c.md==='party'?'みんなでルール・'+(+c.pw||70)+'点先取':c.win+'点先取・'+(PENS[c.pen]||PENS.minus))+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
-  if(isRand){const b=BANDS[roomBand];box.append(el('p','cfgt',(roomMd==='duel'?'1対1':'みんなで（最大4人）')+'・'+b.n+'の部屋（'+b.t+'）'));return}
+  if(isRand){const b=BANDS[roomBand];box.append(el('p','cfgt',(roomMd==='duel'?'1対1（正解+1・まちがい−1・5点先取・最大30問）':'みんなで（4人・1番目+20・2番目+15・3番目+10・70点先取）')+'・'+b.n+'の部屋（'+b.t+'）'));return}
   if(!cfg)return;
   if(hostId!==me){box.append(el('p','cfgt',cfgText(cfg)));return}
   const g=el('div','cfg');
