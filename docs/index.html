@@ -196,6 +196,10 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
       <div class="tbar"><i id="tb"></i></div>
       <div class="choice" id="ch"></div>
     </div>
+    <div id="ty" class="hid" style="display:grid;gap:10px">
+      <div class="row2"><button class="btn" id="ty-ok">○ 正解</button><button class="btn w" id="ty-ng">× まちがい</button></div>
+      <button class="btn w" id="ty-skip">スルー（次の問題へ）</button>
+    </div>
     <button class="bz" id="bz" disabled>押す</button>
   </div>
 
@@ -297,6 +301,11 @@ const PARTY=()=>mode==='cpu'?!!(cpu&&cpu.party):mode==='on'?(isRand?roomMd==='pa
 /* 「みんなで」ルール：4人で対戦。1問に答えられるのは先に押した3人まで。正解は1番目+20・2番目+15・3番目+10、まちがい−10。70点先取・最大30問 */
 /* 1対1（ランダムマッチ）：点数はふつう（正解+1・まちがい−1・5点先取）で最大30問。相手がまちがえたら、問題文を全部出してから押せる */
 const DUEL=()=>mode==='on'&&isRand&&roomMd==='duel';
+/* 問い読み（ルームマッチだけ）：ホストが読み手。問題文はホストの画面だけに出て、ホストが声で読みあげる。ほかの人は押して声で答え、ホストが○×を決める */
+const TY=()=>mode==='on'&&!isRand&&!!(cfg&&+cfg.ty===1);
+const RDR=()=>TY()?hostId:null;
+const TYV=3;
+const tyOld=()=>TY()&&P.some(p=>!p.cpu&&(p.v||0)<TYV);
 const PW=()=>mode==='on'&&!isRand&&cfg?(+cfg.pw||70):70;
 const ptsOf=(ok,bo)=>ok?([0,20,15,10][bo]||10):-10;
 const W=()=>PARTY()?PW():mode==='cpu'&&cpu.daily?99:mode==='on'&&cfg?(+cfg.win||5):WIN;
@@ -517,7 +526,8 @@ let endKey='';
 function matchEnd(){
   const key=mode==='cpu'?'c'+cpu.id:'o'+code+':'+gid;if(endKey===key)return;endKey=key;
   const msg=$('#e-msg');msg.replaceChildren();
-  const rs=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x),mi=rs.findIndex(p=>p.id===me);
+  if(RDR()===me){msg.append(el('p',null,'読み手おつかれさま！'));actLog();return}
+  const rs=P.filter(p=>p.id!==RDR()).sort((a,b)=>b.sc-a.sc||a.x-b.x),mi=rs.findIndex(p=>p.id===me);
   const win=P.length>1&&mi===0&&!(rs[1]&&rs[1].sc===rs[0].sc&&rs[1].x===rs[0].x);
   const s=stats();
   if(mode==='cpu')cpuSay(win?[4,8,6]:[6,7,9],.35);
@@ -727,11 +737,11 @@ async function joinRoom(c,rand,newCfg){track(rand?'join_random':'join_room');
   }
   if(rand){await loadRate();const bv=(await roomRef.child('band').transaction(b=>b==null?roomBand:b)).snapshot.val();roomBand=BANDS[+bv]?+bv:1;const mv=(await roomRef.child('md').transaction(m=>m==null?roomMd:m)).snapshot.val();roomMd=mv==='duel'?'duel':'party'}
   const pr=roomRef.child('players/'+me);
-  await pr.set(Object.assign({n:myName(),sc:0,x:0,j:firebase.database.ServerValue.TIMESTAMP},rand&&myRate?{rt:myRate.r}:{}));
+  await pr.set(Object.assign({n:myName(),sc:0,x:0,v:TYV,j:firebase.database.ServerValue.TIMESTAMP},rand&&myRate?{rt:myRate.r}:{}));
   pr.onDisconnect().remove();
   await roomRef.child('host').transaction(h=>h||me);
   await roomRef.child('st').transaction(s=>s||{phase:'wait',n:0,c0:now()});
-  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu,rt:+v.rt||0,ad:+v.ad||0,rd:!!v.rd})).sort((a,b)=>a.j-b.j);checkHost()});
+  roomRef.child('players').on('value',s=>{plist=s.val()||{};P=Object.entries(plist).map(([id,v])=>({id,raw:String(v.n||''),n:BL.has(id)?'（ブロック中）':cleanName(String(v.n||'ななし').slice(0,10)),sc:+v.sc||0,x:+v.x||0,rs:+v.rs||0,j:+v.j||0,cpu:!!v.cpu,rt:+v.rt||0,ad:+v.ad||0,rd:!!v.rd,v:+v.v||0})).sort((a,b)=>a.j-b.j);checkHost()});
   roomRef.child('host').on('value',s=>{hostId=s.val();checkHost()});
   roomRef.child('cfg').on('value',s=>{cfg=s.val()});stampListen();gid=0;roomRef.child('gid').on('value',s=>{gid=s.val()||0});
   roomRef.child('st').on('value',s=>{const v=s.val();S=v?Object.assign({locked:{},typed:'',last:null,by:null},v):null});
@@ -751,7 +761,7 @@ async function startGame(){
   if(adBusy()){toast('広告を見ている人がいます。終わるまで少し待ってね');return}
   POOL=isRand?poolFor('all',BANDS[roomBand].d):poolFor(cfg&&cfg.g||'all',cfg?+cfg.lv||0:0);if(!POOL.length)POOL=QS;
   const t=now(),ups={};
-  for(const id in plist){ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0;ups['players/'+id+'/rd']=false}
+  for(const id in plist){if(TY()&&plist[id].cpu){ups['players/'+id]=null;continue}ups['players/'+id+'/sc']=0;ups['players/'+id+'/x']=0;ups['players/'+id+'/rs']=0;ups['players/'+id+'/rd']=false}
   ups.st=qState(1,t,[]);ups.gid=t;
   await roomRef.update(ups);
   if(isRand)db.ref('open/'+BANDS[roomBand].k+(roomMd==='duel'?'1':'')).transaction(o=>o&&o.code===code?null:o);
@@ -804,24 +814,24 @@ function lobbyTick(){
 function hostLoop(){
   if(roomRef&&hostId===me)lobbyTick();
   if(!roomRef||hostId!==me||!S)return;
-  const t=now(),act=P.filter(p=>!resting(p));
+  const t=now(),act=P.filter(p=>!resting(p)&&p.id!==RDR());
   if(S.phase==='wait'){
     /* 開始：人が全員「準備OK」ならすぐ開始。ランダムマッチは2人そろうと自動で20秒カウント（4人ならすぐ）。ルームマッチはオーナーか全員準備OKで開始 */
     const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,rk=String(gid||0);
     if(adBusy()){if(S.startAt&&t>=S.startAt-3000)once('ext'+S.startAt,()=>roomRef.child('st/startAt').set(t+8000))}
     else if(P.length>=2){
       if(isRand){if(roomMd==='duel'||P.length>=4)once('go'+rk,startGame)}
-      else if(hum.length&&rdy===hum.length)once('go'+rk,startGame);
+      else if(hum.length&&rdy===hum.length&&!(TY()&&(hum.length<2||tyOld())))once('go'+rk,startGame);
     }
     return;
   }
-  if(S.phase==='read'||S.phase==='ans')botTick(t);
+  if((S.phase==='read'||S.phase==='ans')&&!TY())botTick(t);
   if(S.phase==='read'){
     const e=S.base+(t-S.t0)/SP,len=[...S.q.q].length;
-    if(e>=len+AFTER/SP||(act.length&&act.every(p=>S.locked[p.id])))once('to'+S.n+':'+S.t0,()=>{const n=S.n;roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||s.n!==n)return;s.phase='res';s.last={id:null,ok:null,at:t};return s})});
+    if((!TY()&&e>=len+AFTER/SP)||(act.length&&act.every(p=>S.locked[p.id])))once('to'+S.n+':'+S.t0,()=>{const n=S.n;roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||s.n!==n)return;s.phase='res';s.last={id:null,ok:null,at:t};return s})});
   }else if(S.phase==='ans'){
     const by=S.by,n=S.n,bo=S.bo,lim=[...S.q.r].length*CHAR_MS+4000;
-    if(t-S.ansT0>lim||!plist[by])once('fw'+S.n+':'+S.ansT0,()=>roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==by)return;wrongApply(s,by,t);return s}).then(r=>{if(r.committed&&plist[by])scoreOnline(by,false,n,bo)}));
+    if((!TY()&&t-S.ansT0>lim)||!plist[by])once('fw'+S.n+':'+S.ansT0,()=>roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==by)return;wrongApply(s,by,t);return s}).then(r=>{if(r.committed&&plist[by])scoreOnline(by,false,n,bo)}));
   }else if(S.phase==='res'&&S.last&&t-S.last.at>3200){
     once('nx'+S.n,()=>{
       if(P.some(p=>p.sc>=W())||S.n>=MQ())roomRef.child('st/phase').set('end');
@@ -839,10 +849,18 @@ function onlineAnswer(ok){
   .then(r=>{if(r.committed)scoreOnline(me,ok,n,bo)});
 }
 
+/* 問い読み：ホスト（読み手）が○×・スルーを決める */
+function tyJudge(ok){if(!TY()||hostId!==me||!S||S.phase!=='ans')return;const by=S.by,n=S.n,bo=S.bo,at=S.ansT0,t=now();
+  roomRef.child('st').transaction(s=>{if(!s||s.phase!=='ans'||s.by!==by||s.ansT0!==at)return;if(ok){s.phase='res';s.last={id:by,ok:true,at:t}}else wrongApply(s,by,t);return s})
+  .then(r=>{if(r.committed)scoreOnline(by,ok,n,bo)})}
+function tySkip(){if(!TY()||hostId!==me||!S||S.phase!=='read')return;const n=S.n,t=now();
+  roomRef.child('st').transaction(s=>{if(!s||s.phase!=='read'||s.n!==n)return;s.phase='res';s.last={id:null,ok:null,at:t};return s})}
+$('#ty-ok').onclick=()=>tyJudge(true);$('#ty-ng').onclick=()=>tyJudge(false);$('#ty-skip').onclick=tySkip;
+
 /* ===== 自分の解答入力 ===== */
 let A=null;
 function answerFrame(t){
-  if(!S||S.phase!=='ans'||S.by!==me){if(A){A=null;$('#inp').classList.add('hid')}return}
+  if(TY()||!S||S.phase!=='ans'||S.by!==me){if(A){A=null;$('#inp').classList.add('hid')}return}
   const key=S.n+':'+S.ansT0,r=rchars();
   if(!A||A.key!==key){A={key,pos:0,typed:'',ch:choicesFor(r[0]),dl:t+CHAR_MS+GUARD,ok:t+GUARD,done:false};drawChoices();$('#inp').classList.remove('hid');requestAnimationFrame(()=>{const q=$('.qbox');q.scrollTop=q.scrollHeight})}
   $('#tb').style.width=Math.max(0,(A.dl-t)/CHAR_MS*100)+'%';
@@ -863,7 +881,7 @@ function pick(c){
   }else{A.done=true;if(mode==='cpu')S.typed=A.typed;submit(false)}
 }
 function submit(ok){if(mode==='cpu')resolveLocal(me,ok,now());else onlineAnswer(ok)}
-function canBuzz(){const p=myP();return S&&S.phase==='read'&&!(S.locked&&S.locked[me])&&p&&!resting(p)&&now()>=S.t0-200}
+function canBuzz(){const p=myP();return S&&S.phase==='read'&&RDR()!==me&&!(S.locked&&S.locked[me])&&p&&!resting(p)&&now()>=S.t0-200}
 function buzz(){if(!canBuzz())return;audio();if(mode==='cpu')buzzLocal(me,now());else onlineBuzz()}
 $('#bz').addEventListener('pointerdown',e=>{e.preventDefault();buzz()});
 $('#bz').addEventListener('click',e=>{if(e.detail===0)buzz()});
@@ -881,10 +899,10 @@ function sounds(){
   prevLast=la;
 }
 function drawPlayers(){
-  const k=JSON.stringify([P.map(p=>[p.id,p.n,p.sc,p.x,resting(p)]),S&&S.by,me,BL.size]);
+  const k=JSON.stringify([P.map(p=>[p.id,p.n,p.sc,p.x,resting(p)]),S&&S.by,me,BL.size,RDR()]);
   if(sig.pl===k)return;sig.pl=k;
   const box=$('#pl');box.replaceChildren();
-  for(const p of P.slice(0,8)){
+  for(const p of P.filter(p=>p.id!==RDR()).slice(0,8)){
     const c=el('div','pc'+(p.id===me?' me':'')+(S&&S.by===p.id?' on':'')+(resting(p)?' out':'')+(mode==='on'&&p.id!==me&&!p.cpu?' tap':''));
     c.onclick=()=>playerMenu(p);c.dataset.sid=p.id;
     c.append(el('div','n',p.n));
@@ -894,18 +912,19 @@ function drawPlayers(){
 }
 function rankList(box){
   box.replaceChildren();
-  const rs=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x);
+  const rs=P.filter(p=>p.id!==RDR()).sort((a,b)=>b.sc-a.sc||a.x-b.x);
   rs.forEach((p,i)=>{const li=el('li');li.dataset.sid=p.id;if(mode==='on'&&p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','r',(i+1)+'位'),el('span','nm',p.id===me?p.n+'（自分）':p.n),el('span',null,p.sc+'点 ×'+p.x));box.append(li)});
 }
 const LVN=['すべて','かんたん','ふつう','むずかしい'];
-function cfgText(c){return (c.md==='party'?'みんなでルール・'+(+c.pw||70)+'点先取':c.win+'点先取・'+(PENS[c.pen]||PENS.minus))+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
+function cfgText(c){return (+c.ty===1?'問い読み（ホストが読み手）・':'')+(c.md==='party'?'みんなでルール・'+(+c.pw||70)+'点先取':c.win+'点先取・'+(PENS[c.pen]||PENS.minus))+'・ジャンル：'+genLabel(c.g)+'・難しさ：'+LVN[+c.lv||0]+'・最大'+c.max+'人・CPU：'+CL(c.cl).n}
 function drawCfg(){
   const box=$('#w-cfg');box.replaceChildren();
   if(isRand){const b=BANDS[roomBand];box.append(el('p','cfgt',(roomMd==='duel'?'1対1（正解+1・まちがい−1・5点先取・最大30問）':'みんなで（4人・1番目+20・2番目+15・3番目+10・70点先取）')+'・'+b.n+'の部屋（'+b.t+'）'));return}
   if(!cfg)return;
   if(hostId!==me){box.append(el('p','cfgt',cfgText(cfg)));return}
   const g=el('div','cfg');
-  const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'||key==='md'?s.value:+s.value});l.append(s);g.append(l)};
+  const sel=(label,key,opts)=>{const l=el('label',null,label),s=el('select');for(const [v,t] of opts){const o=el('option',null,t);o.value=v;s.append(o)}s.value=String(cfg[key]!=null?cfg[key]:opts[0][0]);s.onchange=()=>roomRef.child('cfg').update({[key]:key==='g'||key==='pen'||key==='md'?s.value:+s.value});l.append(s);g.append(l)};
+  sel('出題のしかた','ty',[[0,'アプリが問題を出す'],[1,'問い読み（ホストが声で読む）']]);
   sel('ルール','md',[['n','ふつう（正解+1・まちがい−1）'],['party','みんなで（1番目+20・2番目+15・3番目+10・まちがい−10）']]);
   if(cfg.md==='party')sel('何点先取','pw',[[50,'50点'],[70,'70点'],[100,'100点']]);
   else{sel('何点先取','win',[[3,'3点'],[5,'5点'],[7,'7点'],[10,'10点']]);
@@ -925,16 +944,16 @@ function draw(){
   if(ph==='wait'){
     const k=JSON.stringify([P.map(p=>p.n+(p.ad&&now()-p.ad<45000?'*':'')+(p.rd?'+':'')),hostId===me,S&&S.startAt,isRand,cfg,BL.size]);
     if(sig.cf!==JSON.stringify([cfg,hostId===me,isRand])){sig.cf=JSON.stringify([cfg,hostId===me,isRand]);drawCfg()}
-    if(sig.w!==k){sig.w=k;
+    if(sig.w!==k+tyOld()){sig.w=k+tyOld();
       const l=$('#w-list');l.replaceChildren();P.forEach(p=>{const li=el('li');li.dataset.sid=p.id;if(p.id!==me&&!p.cpu){li.className='tap';li.onclick=()=>playerMenu(p)}li.append(el('span','nm',(p.cpu||p.rd?'✅ ':'')+(p.id===me?p.n+'（自分）':p.n)+(isRand&&!p.cpu&&p.rt?' '+p.rt:'')+(p.ad&&now()-p.ad<45000?'（広告中）':'')),el('span','r',p.id===hostId?'ホスト':(p.cpu?'CPU':'')));l.append(li)});
       $('#w-codebox').classList.toggle('hid',isRand);$('#w-code').textContent=code.slice(1);
       $('#w-h').textContent=isRand?'対戦相手をさがしています':(cfg&&cfg.name?cleanName(cfg.name,'部屋'):'メンバーを待っています');
       $('#w-start').classList.toggle('hid',isRand||hostId!==me);
     }
     const hn=P.filter(p=>!p.cpu).length;
-    $('#w-start').disabled=P.length<2;
+    $('#w-start').disabled=P.length<2||(TY()&&(P.filter(p=>!p.cpu).length<2||tyOld()));
     const mx=isRand?(roomMd==='duel'?2:4):(+(cfg&&cfg.max)||8);
-    $('#w-cpu').classList.toggle('hid',!isRand&&hostId!==me);
+    $('#w-cpu').classList.toggle('hid',(!isRand&&hostId!==me)||TY());
     $('#w-cpu-add').disabled=P.length>=mx||P.filter(p=>p.cpu).length>=BOTN.length;
     $('#w-cpu-del').disabled=!P.some(p=>p.cpu);
     const hum=P.filter(p=>!p.cpu),rdy=hum.filter(p=>p.rd).length,mine=P.find(p=>p.id===me);
@@ -946,12 +965,16 @@ function draw(){
     else if(P.length<2)st=isRand?'ほかの人を待っています（CPUも追加できます）':'2人以上で始められます（CPUも追加できます）';
     else if(isRand)st=roomMd==='duel'?'まもなく開始…':'4人そろうと始まります（あと'+Math.max(0,4-P.length)+'人・CPUも追加できます）';
     else st=(rdy?'準備OK '+rdy+'/'+hum.length+'人　':'')+'全員が「準備OK！」かオーナーの「今すぐスタート」で開始';
+    if(TY()){const old=P.filter(p=>!p.cpu&&(p.v||0)<TYV);
+      if(old.length)st='問い読みに対応していないアプリの人がいます（'+old.map(p=>p.n).join('・')+'）。アプリを最新にしてから入りなおしてね';
+      else if(hum.length<2)st='問い読み：ホストが読み手になります。答える人が1人以上必要です';
+      else st='問い読み：ホスト（'+nameOf(hostId)+'）が読み手。通話や同じ部屋で声が聞こえる状態で遊んでね。'+st}
     set('w-st','t',st);set('qn','t',isRand?'ランダムマッチ':'ルームマッチ');
     return;
   }
   if(ph==='end'){
     if(sig.e!==S.n+':'+P.map(p=>p.sc+'/'+p.x).join()){sig.e=S.n+':'+P.map(p=>p.sc+'/'+p.x).join();rankList($('#e-list'));
-      const top=[...P].sort((a,b)=>b.sc-a.sc||a.x-b.x)[0];$('#e-h').textContent=top&&top.id===me?'優勝！おめでとう！':'結果';}
+      const top=P.filter(p=>p.id!==RDR()).sort((a,b)=>b.sc-a.sc||a.x-b.x)[0];$('#e-h').textContent=top&&top.id===me?'優勝！おめでとう！':'結果';}
     rateEnd();matchEnd();
     set('qn','t','試合終了');
     $('#e-again').classList.toggle('hid',mode==='on'&&hostId!==me);
@@ -962,8 +985,10 @@ function draw(){
   set('qn','t','第'+S.n+'問');
   const qc=qchars();
   let sh=ph==='read'?Math.max(0,Math.min(qc.length,Math.floor(S.base+(t-S.t0)/SP))):ph==='ans'?Math.min(qc.length,Math.floor(S.pbase)):qc.length;
-  set('qt','t',qc.slice(0,sh).join(''));
-  set('cur','h',!(ph==='read'&&sh<qc.length));
+  const ty=TY(),rd=ty&&RDR()===me;
+  if(ty)set('qt','t',rd?S.q.q+'　【答え：'+S.q.a+(S.q.a!==S.q.r?'（'+S.q.r+'）':'')+'】':ph==='res'?S.q.q:ph==='read'?'読み手の声をよく聞いて、わかったら押そう！':'');
+  else set('qt','t',qc.slice(0,sh).join(''));
+  set('cur','h',ty||!(ph==='read'&&sh<qc.length));
   /* ○×の表示 */
   const L=S.last,recentX=L&&!L.ok&&L.id&&t-L.at<1300;
   const showMark=ph==='res'||recentX;
@@ -971,25 +996,27 @@ function draw(){
   if(showMark){
     set('mk-b','t',ph==='res'?(L&&L.ok?'○':L&&L.id?'×':'…'):'×');
     $('#mk-b').className='big '+((ph==='res'&&L&&L.ok)?'o':'x');
-    set('mk-w','t',L&&L.id?nameOf(L.id)+(L.id===me?'（自分）':''):'時間切れ');
+    set('mk-w','t',L&&L.id?nameOf(L.id)+(L.id===me?'（自分）':''):TY()?'スルー':'時間切れ');
     set('rep','h',ph!=='res');
     set('mk-a','t',ph==='res'?'正解：'+S.q.a+(S.q.a!==S.q.r?'（'+S.q.r+'）':''):'');
   }
   /* 解答中のマス */
   const r=rchars(),typed=[...(S.typed||'')];
-  const slotsOn=ph==='ans';
+  const slotsOn=ph==='ans'&&!ty;
   const sk=slotsOn?S.n+':'+r.length+':'+typed.join(''):'';
   if(sig.sl!==sk){sig.sl=sk;const b=$('#sl');b.replaceChildren();if(slotsOn)r.forEach((_,i)=>b.append(el('span',i<typed.length?'f':'',typed[i]||'')))}
   let st='';
   const p=myP();
-  if(ph==='ans')st=S.by===me?'答えを選んで！':nameOf(S.by)+' が解答中…';
+  if(ty&&ph==='ans')st=rd?nameOf(S.by)+' が押しました！答えを聞いて○か×を押してね':S.by===me?'声で答えてね！（読み手が○×を決めます）':nameOf(S.by)+' が解答中…';
+  else if(ty&&ph==='read'&&rd)st=t<S.t0?'第'+S.n+'問':'問題を読みあげてね。だれも答えなければ「スルー」';
+  else if(ph==='ans')st=S.by===me?'答えを選んで！':nameOf(S.by)+' が解答中…';
   else if(ph==='read'){
     if(resting(p))st='お手付きのため、この問題はお休み';
     else if(S.locked&&S.locked[me])st='この問題はおやすみ';
     else st=t<S.t0?'第'+S.n+'問':'';
   }
   set('st','t',st);
-  set('bz','h',ph==='ans'&&S.by===me);$('#game').classList.toggle('am',ph==='ans'&&S.by===me);{const hs=!(mode==='on'||mode==='cpu')||(ph==='ans'&&S&&S.by===me);$('#stbtn').classList.toggle('hid',hs);if(hs)$('#stp').classList.add('hid')}$('#play').classList.toggle('gm',ph!=='wait'&&ph!=='end');
+  set('bz','h',(ph==='ans'&&S.by===me&&!ty)||rd);$('#game').classList.toggle('am',ph==='ans'&&S.by===me&&!ty);set('ty','h',!rd);set('ty-ok','d',ph!=='ans');set('ty-ng','d',ph!=='ans');set('ty-skip','d',ph!=='read');{const hs=!(mode==='on'||mode==='cpu')||(ph==='ans'&&S&&S.by===me);$('#stbtn').classList.toggle('hid',hs);if(hs)$('#stp').classList.add('hid')}$('#play').classList.toggle('gm',ph!=='wait'&&ph!=='end');
   set('bz','d',!canBuzz());
 }
 
