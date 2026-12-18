@@ -111,7 +111,7 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
       <label>難しさ<select id="lv"><option value="0">すべて</option><option value="1">かんたん</option><option value="2">ふつう</option><option value="3">むずかしい</option></select></label>
     </div>
     <p class="note" id="pool-n"></p>
-    <button class="btn w" id="go-sk">資格試験モード（勉強しながら早押し）</button>
+    <button class="btn w" id="go-sk">漢字モード（漢検の勉強にも）</button>
     <button class="btn w" id="go-make">作問（自分で問題を作る）</button>
     <p class="note" id="h-note"></p>
     <p class="note"><a href="terms.html" target="_blank">利用規約</a>・<a href="privacy.html" target="_blank">プライバシーポリシー</a>・<a href="credits.html" target="_blank">クレジット</a></p>
@@ -172,16 +172,16 @@ select{width:100%;min-height:48px;font-size:16px;padding:8px 10px;border-radius:
 </style>
 <section id="sk" class="hid">
   <div class="wrap menu">
-    <h2 style="margin:8px 0 0;text-align:center">資格試験モード</h2>
-    <p class="note">資格試験の用語や漢字の読みを、早押しで覚えよう。ここの問題は、ランダムマッチと今日のチャレンジには出ません。</p>
-    <label>試験<select id="sk-ex"></select></label>
+    <h2 style="margin:8px 0 0;text-align:center">漢字モード</h2>
+    <p class="note">難しい漢字の読み・四字熟語・ことわざを、早押しで覚えよう。ここの問題は、ランダムマッチと今日のチャレンジには出ません。</p>
+    <label>問題の種類<select id="sk-ex"></select></label>
     <label>難しさ<select id="sk-d"><option value="0">すべて</option><option value="1">かんたん</option><option value="2">ふつう</option><option value="3">むずかしい</option></select></label>
     <label>CPUの強さ<select id="sk-lv"><option value="1">よわい</option><option value="2">ふつう</option><option value="3">つよい</option><option value="4">めっちゃつよい</option><option value="5">最強</option></select></label>
     <p class="note" id="sk-n"></p>
     <button class="btn" id="sk-go">CPUと早押しで練習</button>
-    <p class="note">友だちと勉強したいときは、ルームマッチの部屋の設定で、ジャンルを「資格：〜」にしてね。</p>
+    <p class="note">友だちと勉強したいときは、ルームマッチの部屋の設定で、ジャンルを「漢字：〜」にしてね。</p>
     <button class="btn w" id="sk-back">もどる</button>
-    <p class="note">問題は、はやおしクイズが試験の範囲をもとに作ったオリジナルです。実際の試験の内容とちがう場合があります。</p>
+    <p class="note">問題は、はやおしクイズのオリジナルです。日本漢字能力検定（漢検）の公式の問題ではありません。</p>
   </div>
 </section>
 
@@ -404,7 +404,7 @@ const QS0=[
 ["将棋で、相手の玉をにげられなくして勝ちが決まることを何という？","詰み","つみ"]
 ].map(([q,a,r])=>({q,a,r}));
 const QS=(Array.isArray(window.QS_ALL)&&window.QS_ALL.length)?window.QS_ALL.map(([q,a,r,g,d])=>({q,a,r,g,d:d||1})):QS0;
-/* 資格試験モードの問題は QS と別。ランダムマッチ・今日のチャレンジ・「すべて」には入らない */
+/* 漢字モードの問題は QS と別。ランダムマッチ・今日のチャレンジ・「すべて」には入らない */
 const SQ=(Array.isArray(window.SQ_ALL)?window.SQ_ALL:[]).map(([q,a,r,g,d])=>({q,a,r,g,d:d||1}));
 const SGEN=[...new Set(SQ.map(q=>q.g))];
 
@@ -646,7 +646,7 @@ function fillSrc(){
   const lv=store.get('hq-lv');if(lv)$('#lv').value=lv;
   poolNote();
 }
-function poolFor(v,l){if(v==='my')return myQs;const pre=v.endsWith('／*')?v.slice(0,-1):null;return (v.startsWith('資格／')?SQ:QS).filter(q=>(v==='all'||q.g===v||(pre&&q.g&&q.g.startsWith(pre)))&&(!l||q.d===l))}
+function poolFor(v,l){if(v==='my')return myQs;const pre=v.endsWith('／*')?v.slice(0,-1):null;return (v.startsWith('漢字／')?SQ:QS).filter(q=>(v==='all'||q.g===v||(pre&&q.g&&q.g.startsWith(pre)))&&(!l||q.d===l))}
 function getPool(){return poolFor($('#src').value,+$('#lv').value)}
 function poolNote(){const n=getPool().length;$('#pool-n').textContent=n?'出題される問題：'+n+'問':'この組み合わせの問題がありません';store.set('hq-src',$('#src').value);store.set('hq-lv',$('#lv').value)}
 $('#src').onchange=poolNote;$('#lv').onchange=poolNote;
@@ -952,7 +952,7 @@ function drawCfg(){
   if(cfg.md==='party')sel('何点先取','pw',[[50,'50点'],[70,'70点'],[100,'100点']]);
   else{sel('何点先取','win',[[3,'3点'],[5,'5点'],[7,'7点'],[10,'10点']]);
   sel('まちがえたとき','pen',Object.entries(PENS).map(([k,v])=>[k,v.replace('まちがえたら','')]));}
-  sel('ジャンル','g',[['all','すべて'],...genOpts(),...(SGEN.length?[['資格／*','資格試験（すべて）'],...SGEN.map(g=>[g,'　資格：'+g.slice(3)])]:[]),['my','自作問題（'+myQs.length+'問）']]);
+  sel('ジャンル','g',[['all','すべて'],...genOpts(),...(SGEN.length?[['漢字／*','漢字（すべて）'],...SGEN.map(g=>[g,'　漢字：'+g.slice(3)])]:[]),['my','自作問題（'+myQs.length+'問）']]);
   sel('難しさ','lv',[[0,'すべて'],[1,'かんたん'],[2,'ふつう'],[3,'むずかしい']]);
   sel('最大人数','max',[2,3,4,5,6,7,8].map(n=>[n,n+'人']));
   sel('CPUの強さ','cl',[1,2,3,4,5].map(n=>[n,CLV[n].n]));
@@ -1045,10 +1045,10 @@ function draw(){
 
 /* ===== ボタン ===== */
 $('#go-cpu').onclick=withAd(()=>cpuStart());
-/* 資格試験モード */
-function skFill(){const sel=$('#sk-ex'),v=sel.value||store.get('hq-sk')||'資格／*';sel.replaceChildren();
-  const add=(val,t)=>{const o=el('option',null,t);o.value=val;sel.append(o)};add('資格／*','すべての試験');SGEN.forEach(g=>add(g,g.slice(3)));
-  sel.value=[...sel.options].some(o=>o.value===v)?v:'資格／*';const d=store.get('hq-skd');if(d)$('#sk-d').value=d;const l=store.get('hq-sklv');if(l)$('#sk-lv').value=l;skNote()}
+/* 漢字モード */
+function skFill(){const sel=$('#sk-ex'),v=sel.value||store.get('hq-sk')||'漢字／*';sel.replaceChildren();
+  const add=(val,t)=>{const o=el('option',null,t);o.value=val;sel.append(o)};add('漢字／*','すべて');SGEN.forEach(g=>add(g,g.slice(3)));
+  sel.value=[...sel.options].some(o=>o.value===v)?v:'漢字／*';const d=store.get('hq-skd');if(d)$('#sk-d').value=d;const l=store.get('hq-sklv');if(l)$('#sk-lv').value=l;skNote()}
 function skNote(){const n=poolFor($('#sk-ex').value,+$('#sk-d').value).length;$('#sk-n').textContent=n?'出題される問題：'+n+'問':'この組み合わせの問題がありません';$('#sk-go').disabled=!n;store.set('hq-sk',$('#sk-ex').value);store.set('hq-skd',$('#sk-d').value);store.set('hq-sklv',$('#sk-lv').value)}
 $('#sk-ex').onchange=skNote;$('#sk-d').onchange=skNote;$('#sk-lv').onchange=skNote;
 $('#go-sk').onclick=()=>{skFill();show('sk')};$('#sk-back').onclick=()=>show('home');
